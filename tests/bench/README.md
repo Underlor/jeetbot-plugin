@@ -58,6 +58,10 @@ no `Not all sources were cleared`, the leak count equal to a run of the same ima
 `twin created` and `twin released`, no audio-buffering line naming a `(Jeetbot)` source, no `[jeetbot]` error line, exit
 code 0.
 
+When OBS does not quit within 60 s of the SIGINT, the fixture saves the stacks of all its threads (`gdb`, hence
+`--cap-add SYS_PTRACE` in `run.sh`) and `wchan`/`stat` of every thread to `exit-hang-<test>.txt` next to `obs.log`, then
+kills it and fails with the name of that file.
+
 ## Rules for tests
 
 - No wall-clock assert in a test that runs in CI: poll with `wait_until` / `wait_state`; "by a trigger, not by the tick" is

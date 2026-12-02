@@ -42,7 +42,7 @@ build_image "$SEL"
 NAME="$PREFIX-$SEL-$$"
 cleanup() { docker rm -f "$NAME" > /dev/null 2>&1 || true; }
 trap cleanup EXIT
-docker run -d --name "$NAME" --shm-size 512m -e BENCH_OBS_SERIES="$SEL" \
+docker run -d --name "$NAME" --shm-size 512m --cap-add SYS_PTRACE -e BENCH_OBS_SERIES="$SEL" \
   -v "$OUT/plugin/jeetbot:/plugins/jeetbot:ro" -v "$HERE:/bench:ro" "jeetbot-bench:$OBS_VERSION" > /dev/null
 
 rc=0

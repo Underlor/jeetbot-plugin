@@ -19,6 +19,7 @@ ASSETS = "/opt/bench-assets"
 OBS_LOG = "/tmp/obs.log"
 OBS_EXIT = "/tmp/obs.exit"
 CTL = "/tmp/obsctl"
+EVIDENCE_DIR = "/tmp/shots"  # copied next to the OBS logs by run.sh
 SEED = "/tmp/bench-seed.json"
 MONITOR_SINK = "mon"
 SR = 48000
@@ -104,6 +105,37 @@ def monitor_buffer_ms(stream_name):
     return None
 
 
+def capture_exit_hang():
+    """Writes what a hung OBS is doing to EVIDENCE_DIR (gdb backtraces of all threads, then wchan and stat of every
+    thread) before it is killed. -> the path of the file."""
+    os.makedirs(EVIDENCE_DIR, exist_ok=True)
+    test = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.environ.get("PYTEST_CURRENT_TEST", "unknown"))
+    path = f"{EVIDENCE_DIR}/exit-hang-{test}.txt"
+    pids = subprocess.run(["pgrep", "-x", "obs"], capture_output=True, text=True).stdout.split()
+    with open(path, "w") as f:
+        f.write(f"OBS pids: {pids}\n")
+        for pid in pids:
+            f.write(f"\n===== gdb -p {pid} thread apply all bt =====\n")
+            f.flush()
+            try:
+                r = subprocess.run(["gdb", "-p", pid, "-batch", "-ex", "thread apply all bt"],
+                                   capture_output=True, text=True, timeout=180)
+                f.write(r.stdout + r.stderr)
+            except (OSError, subprocess.TimeoutExpired) as e:
+                f.write(f"gdb failed: {e!r}\n")
+            f.write(f"\n===== /proc/{pid}/task/*/{{comm,wchan,stat}} =====\n")
+            for tid in sorted(os.listdir(f"/proc/{pid}/task")):
+                row = []
+                for name in ("comm", "wchan", "stat"):
+                    try:
+                        with open(f"/proc/{pid}/task/{tid}/{name}") as t:
+                            row.append(t.read().strip())
+                    except OSError as e:
+                        row.append(f"<{e.strerror}>")
+                f.write(f"{tid}: " + " | ".join(row) + "\n")
+    return path
+
+
 def freeze_obs(ms):
     pkill("STOP", "obs")
     time.sleep(ms / 1000)
@@ -169,9 +201,16 @@ class Bench:
         return self.connect()
 
     def stop_obs(self, ceiling=60):
-        """Clean quit: SIGINT (SIGTERM kills OBS without a leak report). Returns the exit status."""
+        """Clean quit: SIGINT (SIGTERM kills OBS without a leak report). Returns the exit status. When OBS does not
+        exit within `ceiling`, its thread stacks are saved before it is killed and the failure names the file."""
         ctl("stop")
-        self._wait_exit(ceiling)
+        try:
+            self._wait_exit(ceiling)
+        except AssertionError:
+            path = capture_exit_hang()
+            self.kill_obs()
+            raise AssertionError(f"OBS did not exit within {ceiling} s after SIGINT; stacks and thread states are in "
+                                 f"{path}") from None
         self.ws = None
         with open(OBS_EXIT) as f:
             return int(f.read().strip())
