@@ -5,7 +5,7 @@ import threading
 import pytest
 
 from lib.obsbench import REF_DB, TOL, wait_until
-from saved import (assert_level, edit_collection, play_own, read_collection, row, saved_settings, saved_source,
+from saved import (assert_level, edit_collection, play_own, read_collection, saved_settings, saved_source,
                    wait_saved)
 
 SILENT = -80.0  # dBFS: a muted twin reads -200, anything above this is sound
@@ -18,14 +18,14 @@ def test_restart_persistence(bench):
     bench.stop_obs()
     bench.restart_obs()
     bench.wait_state("media", "own")
-    assert row(bench, "media")["db"] == pytest.approx(-10, abs=0.05)
+    assert bench.row("media")["db"] == pytest.approx(-10, abs=0.05)
     assert_level(bench, -10)
 
     assert bench.bench_req("monitor_set_source", {"source": "media", "db": -20})["ok"]
     wait_saved("media", lambda s: abs(s["db"] + 20) < 0.05, "the new level in the collection file")
     bench.restart_obs(quit=False)  # kill -9
     bench.wait_state("media", "own")
-    assert row(bench, "media")["db"] == pytest.approx(-20, abs=0.05)
+    assert bench.row("media")["db"] == pytest.approx(-20, abs=0.05)
     assert_level(bench, -20)
 
 
@@ -40,7 +40,7 @@ def test_silent_level_survives_restart(bench):
     bench.wait_state("media", "own")
     bench.ws.set_input_volume("media", vol_db=0.0)
 
-    assert "db" not in row(bench, "media")  # shown as -inf
+    assert "db" not in bench.row("media")  # shown as -inf
     mon, rec = bench.measure()
     assert mon < -80, f"monitor {mon:.2f} dB: not silent"
     assert abs(rec - REF_DB) <= TOL
@@ -48,7 +48,7 @@ def test_silent_level_survives_restart(bench):
 
     bench.restart_obs()
     bench.wait_state("media", "own")
-    assert "db" not in row(bench, "media")
+    assert "db" not in bench.row("media")
     mon, rec = bench.measure()
     assert mon < -80, f"monitor {mon:.2f} dB after the restart: the silent level came back"
     assert abs(rec - REF_DB) <= TOL
@@ -108,12 +108,12 @@ def test_rename_persists(bench):
     play_own(bench, db=-10)
     bench.ws.set_input_name("media", "renamed")
     bench.wait_state("renamed", "own")
-    assert row(bench, "media") is None
-    assert row(bench, "renamed")["db"] == pytest.approx(-10, abs=0.05)
+    assert bench.row("media") is None
+    assert bench.row("renamed")["db"] == pytest.approx(-10, abs=0.05)
 
     bench.restart_obs()
     bench.wait_state("renamed", "own")
-    assert row(bench, "renamed")["db"] == pytest.approx(-10, abs=0.05)
+    assert bench.row("renamed")["db"] == pytest.approx(-10, abs=0.05)
     assert_level(bench, -10)
     assert saved_settings("renamed")["db"] == -10
 
@@ -150,7 +150,7 @@ def test_save_during_flood(bench):
 
     bench.restart_obs(quit=False)  # kill -9
     bench.wait_state("media", "own")
-    db = row(bench, "media")["db"]
+    db = bench.row("media")["db"]
     assert first < db <= first + state["sent"] * step + 0.01, f"saved level {db} is not a value of the ramp"
 
 
@@ -160,4 +160,4 @@ def test_saved_file_is_valid_json_after_kill(bench):
     wait_saved("media", lambda s: s.get("mode") == "own", "own in the collection file")
     bench.restart_obs(quit=False)
     assert read_collection() is not None
-    wait_until(lambda: row(bench, "media"), what="media listed after the kill")
+    wait_until(lambda: bench.row("media"), what="media listed after the kill")

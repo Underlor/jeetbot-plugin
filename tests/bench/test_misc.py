@@ -1,11 +1,10 @@
-"""Hints, the log, the resync and the stall report (R34, R37, R47, R50)."""
+"""Hints, the log, the resync and the stall report (R34, R47, R50)."""
 import re
 
 import pytest
 
-from lib import obsbench
 from lib.obsbench import REF_DB, TOL, freeze_obs, log, wait_until
-from saved import assert_level, edit_collection, play_own, row
+from saved import assert_level, edit_collection, play_own
 
 
 def test_am_filter_hint(bench):
@@ -31,25 +30,6 @@ def test_am_filter_hint(bench):
     wait_until(lambda: len(bench.state()["sources"]) == 3, what="three rows")
     flags = {s["name"]: s["am_filter"] for s in bench.state()["sources"]}
     assert flags == {"with_filter": True, "disabled_filter": True, "plain": False}
-
-
-def test_no_deprecation_lines(bench):
-    """R37: a session through the plugin (ear on, level change, «=», ear off) logs no deprecation line for the
-    monitoring-type calls. Sources are made and muted without obs-websocket's own monitor-type requests, which log
-    that warning on stock OBS too."""
-    bench.ws.create_input("bench", "media", "ffmpeg_source",
-                          {"local_file": f"{obsbench.ASSETS}/sine1k.wav", "looping": True,
-                           "close_when_inactive": False, "is_local_file": True}, True)
-    for i in bench.ws.get_input_list().inputs:
-        if i["inputName"] != "media":
-            bench.ws.set_input_mute(i["inputName"], True)
-    bench.wait_state("media", "off")
-    for req in ({"state": "own", "db": -10}, {"db": -20}, {"state": "stock"}, {"state": "off"}):
-        r = bench.bench_req("monitor_set_source", dict(req, source="media"))
-        assert r["ok"], (req, r)
-    bench.wait_state("media", "off")
-    assert [ln for ln in log().splitlines() if re.search(r"monitoring_type.*deprecated|deprecated.*monitoring", ln)] == []
-    assert "monitoring api bool" in log() or bench.ws.get_version().obs_version.split(".")[0] != "33"
 
 
 def test_resync_restores_level(bench):

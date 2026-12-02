@@ -62,6 +62,13 @@ When OBS does not quit within 60 s of the SIGINT, the fixture saves the stacks o
 `--cap-add SYS_PTRACE` in `run.sh`) and `wchan`/`stat` of every thread to `exit-hang-<test>.txt` next to `obs.log`, then
 kills it and fails with the name of that file.
 
+## Lifecycle tests
+
+- `test_persistence.py`: what is saved with the collection and what a restart or a kill brings back.
+- `test_lifecycle.py`: OBS exit, scene collection switches, the monitoring sink going away.
+- `test_misc.py`: Audio Monitor hint, resync level, stall report; `test_old_obs.py`: refusal on OBS 30.2.3 (`run.sh 30 -k refuses`).
+- `saved.py`: reading and editing the collection file on disk, and the shared setups of these tests.
+
 ## Rules for tests
 
 - No wall-clock assert in a test that runs in CI: poll with `wait_until` / `wait_state`; "by a trigger, not by the tick" is

@@ -5,7 +5,7 @@ import pytest
 
 from lib import obsbench
 from lib.obsbench import leak_count, log, wait_until
-from saved import assert_level, play_own, row, wait_saved
+from saved import assert_level, play_own, wait_saved
 
 
 def test_clean_exit(bench):
@@ -58,7 +58,7 @@ def _switch_scenario(bench, own):
         _switch_to(bench, "bench", "media" if own else None)
         _switch_to(bench, "other", "other_media" if own else None)
         if own:
-            assert row(bench, "media") is None and row(bench, "other_media")["db"] == pytest.approx(-20, abs=0.05), i
+            assert bench.row("media") is None and bench.row("other_media")["db"] == pytest.approx(-20, abs=0.05), i
     _switch_to(bench, "bench", "media" if own else None)
 
 
@@ -111,7 +111,7 @@ def test_sink_lost_and_back(bench):
         wait_until(lambda: "mon" not in subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True,
                                                        text=True).stdout.split(), what="the sink gone")
         assert bench.ws.get_version().obs_version  # OBS answers
-        assert row(bench, "media")["state"] == "own"
+        assert bench.row("media")["state"] == "own"
     finally:
         subprocess.run(["pactl", "load-module", "module-null-sink", "sink_name=mon", "rate=48000", "channels=2",
                         "sink_properties=device.description=Monitor"], check=True)

@@ -57,10 +57,6 @@ def play_own(bench, name="media", db=-10.0, add=True):
     bench.wait_state(name, "own")
 
 
-def row(bench, name):
-    return next((s for s in bench.state()["sources"] if s["name"] == name), None)
-
-
 def assert_level(bench, own_db, fader_db=0.0):
     """Monitor at reference + own level, recording at reference + fader (R2, R4)."""
     mon, rec = bench.measure()
