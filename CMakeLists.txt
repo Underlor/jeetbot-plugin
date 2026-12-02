@@ -40,7 +40,7 @@ if(ENABLE_QT)
   )
 endif()
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/obs/settings_io.cpp)
 
 if(JBM_SANITIZE)
   target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -fsanitize=address)
