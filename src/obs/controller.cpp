@@ -469,6 +469,16 @@ std::shared_ptr<const Snapshot> Controller::snapshot() const
 	return snapshot_;
 }
 
+size_t Controller::tap_count() const
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	size_t n = 0;
+	for (const auto &kv : entries_)
+		if (kv.second.tap)
+			n++;
+	return n;
+}
+
 jbm::ActionPlan Controller::user_action(const std::string &uuid, const jbm::UserAction &action, const char *reason)
 {
 	jbm::ActionPlan refused;

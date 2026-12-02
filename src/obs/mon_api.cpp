@@ -59,6 +59,13 @@ void mon_api_init()
 	jb_log(LOG_ERROR, "monitoring api: none found");
 }
 
+const char *mon_api_family()
+{
+	if (g_get_enabled)
+		return "bool";
+	return g_get_type ? "type" : "none";
+}
+
 jbm::CoreMon mon_api_get(obs_source_t *source)
 {
 	if (g_get_enabled)

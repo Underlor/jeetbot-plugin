@@ -85,6 +85,8 @@ public:
 
 	// Any thread.
 	std::shared_ptr<const Snapshot> snapshot() const;
+	// Any thread. How many entries still hold a tap; unload expects 0 after shutdown().
+	size_t tap_count() const;
 
 	// T-UI. For the code that starts and stops it and feeds its trigger.
 	ConflictWatch &conflict_watch() { return conflict_; }
