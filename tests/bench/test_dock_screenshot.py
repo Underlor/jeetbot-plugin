@@ -65,7 +65,11 @@ def shot(bench, name, lang):
 
 def add_capture(bench, name, device):
     """Unmuted output capture of `device` (the monitoring device itself is the default OBS setup: a conflict)."""
-    bench.ws.create_input("bench", name, "pulse_output_capture", {"device_id": device}, True)
+    if any(i["inputName"] == name for i in bench.ws.get_input_list().inputs):
+        # OBS 31 re-adds its own "Desktop Audio" (the seed has it muted): point that one at `device`
+        bench.ws.set_input_settings(name, {"device_id": device}, True)
+    else:
+        bench.ws.create_input("bench", name, "pulse_output_capture", {"device_id": device}, True)
     bench.ws.set_input_mute(name, False)
 
 
