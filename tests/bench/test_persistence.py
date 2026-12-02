@@ -87,7 +87,9 @@ def test_saved_conflicting_state(bench):
     bench.stop_obs()
 
     def seed(data):
-        next(s for s in data["sources"] if s["name"] == "media")["monitoring_type"] = 2  # monitor and output
+        src = next(s for s in data["sources"] if s["name"] == "media")
+        src["monitoring_type"] = 2  # monitor and output
+        src["monitoring_enabled"] = True  # what OBS 33 reads
     edit_collection(seed)
     assert saved_settings("media")["mode"] == "own"
 
@@ -96,7 +98,7 @@ def test_saved_conflicting_state(bench):
     assert_level(bench, 0)  # one copy at the fader level; a double is 8 dB or more above
     bench.stop_obs()
     assert saved_settings("media")["mode"] == "off"
-    assert saved_source("media")["monitoring_type"] != 0
+    assert saved_source("media")["monitoring_type"] != 0  # core monitoring was not touched
     bench.restart_obs()
 
 
