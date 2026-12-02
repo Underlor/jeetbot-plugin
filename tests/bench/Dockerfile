@@ -7,7 +7,7 @@ ARG OBS_DEB_URL
 ARG OBS_DEB_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    ca-certificates curl xvfb xauth xdotool dbus-x11 fonts-dejavu-core \
+    ca-certificates curl xvfb xauth xdotool dbus-x11 fonts-dejavu-core fonts-noto-color-emoji \
     libgl1-mesa-dri libglx-mesa0 libegl1 libgbm1 mesa-vulkan-drivers \
     pulseaudio pulseaudio-utils ffmpeg sox procps \
     python3 python3-pip python3-numpy python3-pytest \

@@ -32,7 +32,9 @@ def xdo(*args):
 
 
 def dock_window():
-    for wid in xdo("search", "--onlyvisible", "--name", "^(Volume for me|Громкость для меня)$").split():
+    for wid in xdo("search", "--onlyvisible", "--name", ".+").split():
+        if xdo("getwindowname", wid) not in ("Volume for me", "Громкость для меня"):
+            continue  # the pattern is matched in a C locale, so the title itself is compared here
         g = dict(kv.split("=") for kv in xdo("getwindowgeometry", "--shell", wid).split())
         if int(g["WIDTH"]) > 100:
             return wid, g
@@ -102,11 +104,12 @@ def test_dock_screenshot(bench, lang, full):
     set_language(lang)
     bench.restart_obs()
     ws = bench.ws
+    bench.set_monitoring_device("Monitor", "mon")  # explicit, so that only a capture of "mon" matches it
     build_sources(bench)
     time.sleep(3)
     if full:
         shot(bench, "states-warning", lang)  # no capture is live: the summary line warns (R53)
-        add_capture(bench, "Other output", "mon2.monitor")  # a live capture of another device
+        add_capture(bench, "Other output", "mon2.monitor")  # a live capture of another device: no conflict
         time.sleep(3)
         shot(bench, "states-plain", lang)
     add_capture(bench, "Desktop Audio", "mon.monitor")
