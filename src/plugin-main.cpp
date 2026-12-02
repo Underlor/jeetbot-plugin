@@ -16,15 +16,57 @@ You should have received a copy of the GNU General Public License along
 with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
+#include <obs-frontend-api.h>
 #include <obs-module.h>
 #include <plugin-support.h>
 
+#include <QtCore/QtGlobal>
+
+#include <memory>
+
 #include "core/version.hpp"
+#include "obs/bench_hooks.hpp"
+#include "obs/controller.hpp"
+#include "obs/events.hpp"
+#include "obs/log.hpp"
 #include "obs/mon_api.hpp"
 #include "obs/twin.hpp"
+#include "ui/dispatcher_qt.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
+
+namespace {
+
+// Destroyed in obs_module_unload in the reverse order of creation. The controller's posted calls capture
+// it, so the dispatcher that holds them goes first, while the controller still exists.
+std::unique_ptr<QtDispatcher> g_ui;
+std::unique_ptr<Controller> g_controller;
+std::unique_ptr<Events> g_events;
+
+void log_banner()
+{
+	jb_log(LOG_INFO, "loaded %s from %s", PLUGIN_VERSION,
+	       obs_get_module_binary_path(obs_current_module()));
+	jb_log(LOG_INFO, "OBS built %d.%d.%d, running %s; Qt built %s, running %s", LIBOBS_API_MAJOR_VER,
+	       LIBOBS_API_MINOR_VER, LIBOBS_API_PATCH_VER, obs_get_version_string(), QT_VERSION_STR, qVersion());
+
+	const char *dev_name = nullptr;
+	const char *dev_id = nullptr;
+	obs_get_audio_monitoring_device(&dev_name, &dev_id);
+	audio_t *audio = obs_get_audio();
+	jb_log(LOG_INFO, "monitoring api %s, device \"%s\" (%s), %u Hz, %u channels", mon_api_family(),
+	       dev_name ? dev_name : "", dev_id ? dev_id : "", audio ? audio_output_get_sample_rate(audio) : 0,
+	       audio ? static_cast<unsigned>(audio_output_get_channels(audio)) : 0u);
+
+#ifdef JBM_BENCH_HOOKS
+	jb_log(LOG_WARNING, "bench hooks compiled in");
+	if (bench_ignore_conflict())
+		jb_log(LOG_WARNING, "conflict detection IGNORED (bench)");
+#endif
+}
+
+} // namespace
 
 bool obs_module_load(void)
 {
@@ -34,11 +76,44 @@ bool obs_module_load(void)
 	}
 	mon_api_init();
 	twin_register_source_type();
-	obs_log(LOG_INFO, "loaded %s", PLUGIN_VERSION);
+	log_banner();
+
+	// Dispatcher, controller, dock: in this order, on T-UI.
+	g_ui = std::make_unique<QtDispatcher>(
+		[] {
+			if (g_controller)
+				g_controller->reconcile_all();
+		},
+		[] { obs_frontend_save(); });
+	g_controller = std::make_unique<Controller>(
+		*g_ui, [] { /* the snapshot changed: the dock re-renders here (T12) */ }, [] { g_ui->request_save(); });
+	// T12 creates the dock here, after the controller, and registers it with obs_frontend_add_dock_by_id.
+
+	g_controller->conflict_watch().start([] {
+		if (g_ui)
+			g_ui->post_reconcile_all();
+	});
+	g_events = std::make_unique<Events>(*g_controller, *g_ui);
+	g_events->start();
 	return true;
 }
 
 void obs_module_unload(void)
 {
+	// No handler of ours runs or posts after these two return.
+	if (g_events)
+		g_events->stop();
+	if (g_controller)
+		g_controller->conflict_watch().stop();
+	// T12 destroys the dock here, before the controller.
+
+	if (g_controller) {
+		g_controller->shutdown();
+		if (const size_t left = g_controller->tap_count())
+			jb_log(LOG_ERROR, "%zu taps still registered at unload", left);
+	}
+	g_ui.reset();
+	g_events.reset();
+	g_controller.reset();
 	obs_log(LOG_INFO, "unloaded");
 }

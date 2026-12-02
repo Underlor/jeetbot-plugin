@@ -51,6 +51,9 @@ target_sources(
     src/obs/conflict_watch.cpp
     src/obs/default_device.cpp
     src/obs/controller.cpp
+    src/obs/config.cpp
+    src/obs/events.cpp
+    src/ui/dispatcher_qt.cpp
 )
 
 if(WIN32)
