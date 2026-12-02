@@ -301,9 +301,10 @@ void Controller::reconcile_one(const std::string &uuid, const char *reason)
 	}
 	if (!exists)
 		return;
-	if (fresh) // before anything below can attach
-		signal_handler_connect(obs_source_get_signal_handler(src), "audio_monitoring",
-				       &Controller::audio_monitoring_cb, nullptr);
+	// On every pass, before anything below can attach: an entry can outlive its object, and a new object can
+	// come back under the same uuid (undo, a renamed collection). libobs connects a callback and data once.
+	signal_handler_connect(obs_source_get_signal_handler(src), "audio_monitoring", &Controller::audio_monitoring_cb,
+			       nullptr);
 
 	if (obs_source_removed(src)) {
 		retire(uuid, src, reason);

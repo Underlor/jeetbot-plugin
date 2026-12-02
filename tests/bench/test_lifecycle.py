@@ -1,12 +1,14 @@
 """Lifecycle: OBS exit, scene collection switches and reloads, the monitoring sink going away (R20, R23, R27, R55)."""
+import json
 import subprocess
+import threading
 import time
 
 import pytest
 from obsws_python.error import OBSSDKRequestError
 
 from lib import obsbench
-from lib.obsbench import REF_DB, leak_count, log, log_count, wait_until
+from lib.obsbench import REF_DB, SEED, leak_count, log, log_count, wait_until
 from saved import assert_level, play_own, wait_saved
 
 
@@ -97,6 +99,9 @@ def _xdo(*args):
     return subprocess.run(["xdotool", *args], capture_output=True, text=True).stdout.strip()
 
 
+COLLECTION_DIALOGS = {1: "Add Scene Collection", 2: "Rename Scene Collection"}  # the bench runs OBS in en-US
+
+
 def _open_collection_dialog(item, name):
     """Scene Collection > Duplicate... (item 1) or Rename... (item 2) in OBS's main window, through the keyboard, with
     `name` typed into the dialog and not yet confirmed. obs-websocket has no request for either."""
@@ -105,8 +110,9 @@ def _open_collection_dialog(item, name):
     _xdo("key", "alt+s")  # the menu opens with its first item, New..., highlighted
     time.sleep(0.5)
     _xdo("key", *["Down"] * item, "Return")
-    # the dialog takes the focus; its title is translated, the main window's starts with "OBS "
-    wait_until(lambda: not _xdo("getwindowfocus", "getwindowname").startswith("OBS "), what="the name dialog")
+    title = COLLECTION_DIALOGS[item]
+    dialog = wait_until(lambda: _xdo("search", "--onlyvisible", "--name", f"^{title}$"), what=title).split()[0]
+    _xdo("windowfocus", "--sync", dialog)
     _xdo("key", "ctrl+a")  # Rename... fills in the current name
     _xdo("type", "--delay", "20", name)
 
@@ -189,12 +195,48 @@ def _reload_while_destroying(bench, item, collection, gone):
     assert bench.row(gone) is None
 
 
+def _start_with_aux(bench, env=None):
+    """OBS on the seeded collection plus a global audio device as Mic/Aux: "aux", a capture of the idle sink mon2.
+    No other collection is left, so the names the reloads use are free."""
+    if obsbench.obs_running():
+        bench.stop_obs()
+    bench.reset_config()
+    with open(SEED) as f:
+        collection = json.load(f)
+    collection["AuxAudioDevice1"] = {"id": "pulse_input_capture", "versioned_id": "pulse_input_capture",
+                                     "name": "aux", "settings": {"device_id": "mon2.monitor"}}
+    bench.seed_collection(collection, name="bench", env=env)
+
+
+def _monitoring_on_while_ui_asleep(bench, name):
+    """Turns OBS's own monitoring on for `name` while OBS's UI thread sleeps in a pass of ours. libobs emits
+    audio_monitoring before it stores the new type, so the pass our handler posts then runs after the store."""
+    assert bench.pause("reconcile_apply", 500) == {"ok": True}
+    begins = log_count("bench pause reconcile_apply begin")
+    other = bench.new_client()
+    sender = threading.Thread(target=lambda: bench.bench_req(
+        "monitor_set_source", {"source": "keep", "db": -10}, client=other))  # a pass that changes nothing
+    sender.start()
+    try:
+        wait_until(lambda: log_count("bench pause reconcile_apply begin") > begins, interval=0.01,
+                   what="a pass of ours asleep on the UI thread")
+        ends = log_count("bench pause reconcile_apply end")
+        bench.ws.set_input_audio_monitor_type(name, "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
+        assert log_count("bench pause reconcile_apply end") == ends, "the UI thread woke before the type was stored"
+    finally:
+        bench.pause("reconcile_apply", 0)
+        sender.join()
+
+
 def _reload_scenario(bench, own):
-    """Sources keep (shown), gone1 and gone2 (hidden: no mixer entry keeps them alive), all in own with `own`; the
-    collection is duplicated into "dup" while gone1 is destroyed, then renamed to "renamed" while gone2 is."""
+    """Sources keep (shown), gone1 and gone2 (hidden: no mixer entry keeps them alive), all in own with `own`, and
+    aux in own too; the collection is duplicated into "dup" while gone1 is destroyed, then renamed to "renamed"
+    while gone2 is."""
     bench.mute_others("")
     if own:
-        bench.set_tick(600_000)  # no reconcile by the tick releases a twin first
+        bench.set_tick(600_000)  # no reconcile by the tick releases a twin first, or connects a handler late
+        wait_until(lambda: bench.set_own("aux", -10)["ok"], interval=0.05, what="aux listed")
+        bench.wait_state("aux", "own")
     scene = bench.ws.get_current_program_scene().scene_name
     for name in ("keep", "gone1", "gone2"):
         item = bench.add_media(name).scene_item_id
@@ -221,21 +263,24 @@ def test_collection_duplicate_and_rename_while_destroying(bench):
     needs that lock) exactly while OBS removes the inputs: a handler of ours that waited there for another one would
     hang OBS. OBS must finish each reload and answer, keep comes back in own and plays at its level, no source
     outlives the clearing, and the leak count at exit equals that of the same reloads without the plugin."""
-    bench.stop_obs()
-    bench.reset_config()
-    bench.restart_obs(env={"JBB_NO_PLUGIN": "1"})
+    _start_with_aux(bench, env={"JBB_NO_PLUGIN": "1"})
     _reload_scenario(bench, own=False)
     assert bench.stop_obs() == 0
     expected = leak_count(log())
     assert expected is not None
 
-    bench.reset_config()
-    bench.restart_obs()
+    _start_with_aux(bench)
     try:
         _reload_scenario(bench, own=True)
     finally:
         for point in ("source_destroy", "source_remove", "destroy_detach"):
             bench.pause(point, 0)
+    # aux died when OBS let go of the global devices, and its destroy reached us after the cleanup, so the
+    # renamed collection brought it back under the uuid of an entry we still had: OBS's own monitoring turned
+    # on for the new object must still take the row to stock at once, not at the next tick
+    bench.wait_state("aux", "own")
+    _monitoring_on_while_ui_asleep(bench, "aux")
+    bench.wait_state("aux", "stock")
     bench.set_tick(2000)
     bench.wait_monitor(REF_DB - 10)
     assert bench.stop_obs() == 0
