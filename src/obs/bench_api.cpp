@@ -24,6 +24,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <chrono>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -35,6 +36,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 namespace {
 
+// Requests run on obs-websocket's threads and unregister runs on T-UI at unload, so a request takes the mutex to
+// use the pointers. It holds it only for a post or a snapshot copy, never while it waits for T-UI. Calls posted
+// to T-UI read them without it: unregister runs on T-UI too.
+std::mutex g_mutex;
 Controller *g_controller = nullptr;
 Dispatcher *g_ui = nullptr;
 obs_websocket_vendor g_vendor = nullptr;
@@ -50,11 +55,14 @@ struct Outcome {
 // Runs fn on T-UI and waits for it. The websocket thread holds no libobs lock and T-UI never waits for it.
 Outcome run_on_ui(std::function<Outcome()> fn)
 {
-	if (!g_ui)
-		return {false, "unloaded"};
 	auto promise = std::make_shared<std::promise<Outcome>>();
 	std::future<Outcome> result = promise->get_future();
-	g_ui->post([promise, fn = std::move(fn)] { promise->set_value(fn()); });
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		if (!g_ui)
+			return {false, "unloaded"};
+		g_ui->post([promise, fn = std::move(fn)] { promise->set_value(fn()); });
+	}
 	if (result.wait_for(std::chrono::seconds(10)) != std::future_status::ready)
 		return {false, "timeout"};
 	try {
@@ -96,11 +104,16 @@ const char *state_name(jbm::RowState s)
 
 void get_state(obs_data_t *, obs_data_t *response, void *)
 {
-	if (!g_controller) {
+	std::shared_ptr<const Snapshot> snap;
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		if (g_controller)
+			snap = g_controller->snapshot();
+	}
+	if (!snap) {
 		answer(response, {false, "unloaded"});
 		return;
 	}
-	const auto snap = g_controller->snapshot();
 
 	OBSDataAutoRelease device = obs_data_create();
 	obs_data_set_string(device, "name", snap->device_name.c_str());
@@ -263,8 +276,11 @@ void test_set_tick(obs_data_t *request, obs_data_t *response, void *)
 
 void bench_api_register(Controller &controller, Dispatcher &ui)
 {
-	g_controller = &controller;
-	g_ui = &ui;
+	{
+		std::lock_guard<std::mutex> lock(g_mutex);
+		g_controller = &controller;
+		g_ui = &ui;
+	}
 	obs_websocket_vendor vendor = g_vendor = obs_websocket_register_vendor("jeetbot_bench");
 	if (!vendor) {
 		jb_log(LOG_WARNING, "bench interface not registered: obs-websocket is not available");
@@ -281,10 +297,14 @@ void bench_api_register(Controller &controller, Dispatcher &ui)
 
 void bench_api_unregister()
 {
+	{
+		// First: a request that comes after this finds nothing to use, whatever obs-websocket still runs.
+		std::lock_guard<std::mutex> lock(g_mutex);
+		g_controller = nullptr;
+		g_ui = nullptr;
+	}
 	if (g_vendor)
 		for (const char *request : kRequests)
 			obs_websocket_vendor_unregister_request(g_vendor, request);
 	g_vendor = nullptr;
-	g_controller = nullptr;
-	g_ui = nullptr;
 }
