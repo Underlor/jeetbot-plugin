@@ -80,6 +80,22 @@ def test_newer_settings_preserved(bench):
     assert saved["db"] == -20
 
 
+def test_level_of_wrong_type_is_absent(bench):
+    """R21: a saved level that is not a number (a string written by hand) counts as no level, so the row follows the
+    fader; it does not come back as 0 dB."""
+    play_own(bench, db=-10)
+    bench.ws.set_input_volume("media", vol_db=-12.0)
+    bench.stop_obs()
+
+    def seed(data):
+        next(s for s in data["sources"] if s["name"] == "media")["private_settings"]["jeetbot_monitor"]["db"] = "-30"
+    edit_collection(seed)
+
+    bench.restart_obs()
+    bench.wait_state("media", "own")
+    assert bench.row("media")["db"] == pytest.approx(-12, abs=0.2)
+
+
 def test_saved_conflicting_state(bench):
     """R22: saved with core monitoring on and mode own, a source comes up as stock with one copy at the fader level
     (not two), and its saved mode is rewritten to off."""

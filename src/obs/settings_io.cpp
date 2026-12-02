@@ -11,8 +11,11 @@ jbm::SourceSettings settings_read(obs_source_t *source)
 		raw.present = true;
 		raw.v = obs_data_get_int(obj, "v");
 		raw.mode = obs_data_get_string(obj, "mode");
-		raw.has_db = obs_data_has_user_value(obj, "db");
-		raw.db = obs_data_get_double(obj, "db");
+		// a "db" of another type (a string written by hand) is absent, not 0 dB
+		obs_data_item_t *db = obs_data_item_byname(obj, "db");
+		raw.has_db = db && obs_data_item_gettype(db) == OBS_DATA_NUMBER;
+		obs_data_item_release(&db);
+		raw.db = raw.has_db ? obs_data_get_double(obj, "db") : 0;
 		raw.muted = obs_data_get_bool(obj, "muted");
 	}
 	obs_data_release(obj);
