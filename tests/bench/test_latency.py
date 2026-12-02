@@ -51,8 +51,8 @@ def test_latency_vs_stock(bench):
             assert buf <= 60, f"twin buffer median {buf:.1f} ms"
         medians[mode].append(med)
     diff = statistics.median(medians["own"]) - statistics.median(medians["stock"])
-    report("twin minus stock", diff_ms=float(diff), own=[round(x, 1) for x in medians["own"]],
-           stock=[round(x, 1) for x in medians["stock"]])
+    report("twin minus stock", diff_ms=float(diff), own=[round(float(x), 1) for x in medians["own"]],
+           stock=[round(float(x), 1) for x in medians["stock"]])
     assert diff <= TWO_TICKS_MS, f"the twin is {diff:.1f} ms behind stock (two audio ticks allowed)"
 
 
