@@ -119,10 +119,10 @@ def test_dock_screenshot(bench, lang, full):
     add_capture(bench, "Desktop Audio", "mon.monitor")
     wait_until(lambda: bench.state()["conflict"]["active"], what="the conflict")
     time.sleep(3)
-    shot(bench, "banner", lang)
+    shot(bench, "banner", lang)  # the block of browser sources without audio control, collapsed (R52)
     if full:
         click_summary()
-        shot(bench, "banner-needs-expanded", lang)
+        shot(bench, "banner-needs-expanded", lang)  # the same block expanded by the click, one row each (R52)
         ws.set_input_mute("Desktop Audio", True)  # the conflict ends: own rows play again
         time.sleep(3)
         shot(bench, "after-conflict", lang)
