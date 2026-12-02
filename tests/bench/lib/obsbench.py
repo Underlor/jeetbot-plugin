@@ -212,9 +212,11 @@ class Bench:
     def stop_obs(self, ceiling=60):
         """Clean quit: SIGINT (SIGTERM kills OBS without a leak report). Returns the exit status. When OBS does not
         exit within `ceiling`, its thread stacks are saved before it is killed and the failure names the file."""
+        if self.ws is None:  # a SIGINT during startup can be lost: quit only an OBS that has finished loading
+            self.connect()
         ctl("stop")
         try:
-            self._wait_exit(ceiling)
+            self._wait_exit_resending(ceiling)
         except AssertionError:
             path = capture_exit_hang()
             self.kill_obs()
@@ -223,6 +225,20 @@ class Bench:
         self.ws = None
         with open(OBS_EXIT) as f:
             return int(f.read().strip())
+
+    def _wait_exit_resending(self, ceiling, resend_every=10):
+        """Waits for OBS to exit and sends the SIGINT again every `resend_every` s: on 33 a quit right after the start
+        sometimes loses the signal. Each resend is printed, so a lost signal stays visible in the test output."""
+        end = time.monotonic() + ceiling
+        while True:
+            try:
+                self._wait_exit(min(resend_every, max(1, end - time.monotonic())))
+                return
+            except AssertionError:
+                if time.monotonic() >= end:
+                    raise
+                print(f"OBS still running after the SIGINT: sending it again ({int(end - time.monotonic())} s left)")
+                ctl("stop")
 
     def kill_obs(self):
         ctl("kill")
