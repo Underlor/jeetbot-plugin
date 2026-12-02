@@ -1,0 +1,67 @@
+# Bench
+
+Integration tests that run the plugin in real OBS Studio, in Docker. Each container has Xvfb, a PulseAudio null sink
+`mon` as the default (monitoring) device, a second null sink `mon2`, obs-websocket (shipped in the OBS `.deb`) and pytest.
+The tests measure the monitor level (what reaches `mon`) and the recording level.
+
+```
+tests/bench/run.sh <31|32|33|30> [--local] [pytest args]
+tests/bench/run.sh 32 -k passive
+```
+
+`run.sh` builds the image of that OBS version (`jeetbot-bench:<version>`), builds the plugin (`jeetbot-bench-build`), runs
+the tests in a container and copies `junit.xml`, the OBS logs and the screenshots to `tests/bench/out/<series>/`.
+Without `--local` it runs `-m "not local"`, which is the CI set; with `--local` the tests marked `local`. Environment:
+`BENCH_PREFIX` (container name prefix, default `jbb`), `JBM_BENCH_HOOKS` (`ON` by default; `OFF` builds the plugin
+without the test interface, which only the tests that need no vendor request can use), `JBM_SANITIZE`.
+
+Run at most 6 containers at once. A latency test compares delays of tens of milliseconds, so the `local` tests want a
+host with nothing else running.
+
+## Images
+
+| series | OBS | base | package |
+|---|---|---|---|
+| 31 | 31.1.2 | ubuntu:24.04 | `OBS-Studio-31.1.2-Ubuntu-24.04-x86_64.deb` |
+| 32 | 32.2.2 | ubuntu:24.04 | `OBS-Studio-32.2.2-Ubuntu-24.04-x86_64.deb` |
+| 33 | 33.0.3 | ubuntu:26.04 | `OBS-Studio-33.0.3-Ubuntu-26.04-x86_64.deb` |
+| 30 | 30.2.3 | ubuntu:24.04 | `OBS-Studio-30.2.3-Ubuntu-24.04-x86_64.deb` (the refusal test: the plugin needs 31.1 or newer) |
+
+The package URLs and sha256 digests are in `versions.sh`; the Dockerfile checks the digest. For 30.2.3 the release does not
+publish digests, so the one pinned is that of the file downloaded from the release.
+
+## Plugin binary
+
+One Linux binary is built once, in `jeetbot-bench-build` (the 31.1.2 image plus a toolchain, `Dockerfile.build`), with the
+bench hooks, and mounted into every image at `/plugins/jeetbot/{bin/64bit,data}`. `entry.sh` links it into
+`~/.config/obs-studio/plugins/`. The binary is never released.
+
+Qt: the plugin links Qt 6, built here against 6.4.2 (ubuntu 24.04) while the 33.0.3 image has 6.10.2. The binary has to
+load there. Checked so far: until the dock exists the plugin does not use Qt, so a probe library linking `QWidget`,
+`QPushButton`, `QString` and `QObject::connect` (built in the build image with `--no-as-needed`) was loaded with
+`RTLD_NOW` in the 31.1.2 and in the 33.0.3 image and ran. The passive test loads the real binary in 33.0.3 on every run,
+so the check repeats once the plugin uses Qt. If the binary stops loading there, build a second one in a build image based
+on 33.0.3 and record it in this file; nothing else changes.
+
+## OBS in the container
+
+`entry.sh` supervises OBS so that tests can restart it with the config kept (`restart_obs(env=None)`, `kill_obs()` in
+`lib/obsbench.py`). Commands go to `/tmp/obsctl`: `start [VAR=value ...]` (the variables apply to that start only),
+`stop` (SIGINT, a clean quit; SIGTERM kills OBS without a leak report) and `kill`. `/tmp/obs.log` is the log of the current
+start, `/tmp/obs.exit` the exit status of the last one.
+
+The profile `bench` is created before OBS starts (Advanced output, MKV, tracks 1+2, x264 ultrafast, 320x180@10): OBS 32 and
+newer ignore `SetProfileParameter(Output/Mode)` at runtime. The scene collection `bench` has one scene and no Desktop
+Audio; OBS 31 re-adds it, so there the seed carries it muted (a muted capture is not live, an unmuted one matches the
+monitoring device). Every test starts from this seed and ends with OBS quit by SIGINT; `conftest.py` then checks the log:
+no `Not all sources were cleared`, the leak count equal to a run of the same image without the plugin, equal counts of
+`twin created` and `twin released`, no audio-buffering line naming a `(Jeetbot)` source, no `[jeetbot]` error line, exit
+code 0.
+
+## Rules for tests
+
+- No wall-clock assert in a test that runs in CI: poll with `wait_until` / `wait_state`; "by a trigger, not by the tick" is
+  shown with the `slow_tick` fixture. A test that has to measure time is marked `local`.
+- The first level measurement after an OBS start or a source re-activation is a warm-up; `Bench.measure` throws it away.
+- Tests that look at delay go through `ensure_not_latched` / `resync_until_clean`, never assume one start or one resync is clean.
+- Tests that need the plugin's test interface (`bench_req`, vendor `jeetbot_bench`) need the bench hooks build.
