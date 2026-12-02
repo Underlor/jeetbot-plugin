@@ -138,7 +138,9 @@ def test_core_on_and_off_inside_one_reconcile_keeps_own(bench, slow_tick):
     finally:
         bench.pause("reconcile_apply", 0)
     bench.wait_state(MEDIA, "own")
-    bench.wait_monitor(REF_DB - 12)
+    # a cleared flag still leaves the chunks already queued to play out: the level must hold over several readings
+    readings = [bench.monitor_db() for _ in range(4)]
+    assert all(abs(x - (REF_DB - 12)) <= TOL for x in readings), f"monitor readings {readings}, expected {REF_DB - 12:.2f}"
 
 
 @pytest.mark.skipif(SERIES == "33", reason="OBS 33 has no Monitor Only mode")
