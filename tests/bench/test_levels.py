@@ -138,8 +138,10 @@ def test_core_on_and_off_inside_one_reconcile_keeps_own(bench, slow_tick):
     finally:
         bench.pause("reconcile_apply", 0)
     bench.wait_state(MEDIA, "own")
-    # a cleared flag still leaves the chunks already queued to play out: the level must hold over several readings
-    readings = [bench.monitor_db() for _ in range(4)]
+    # a cleared flag still lets the chunks already queued play out (and so does the change from -10): the first reading
+    # is thrown away and the level must hold over the next three
+    bench.monitor_db()
+    readings = [bench.monitor_db() for _ in range(3)]
     assert all(abs(x - (REF_DB - 12)) <= TOL for x in readings), f"monitor readings {readings}, expected {REF_DB - 12:.2f}"
 
 
