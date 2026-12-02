@@ -29,3 +29,6 @@
 
 # Exclude CMake build number cache
 /cmake/.CMakeBuildNumber
+
+# Bench output (logs, junit, plugin build)
+/tests/bench/out/

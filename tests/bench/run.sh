@@ -1,0 +1,56 @@
+#!/bin/bash
+# usage: tests/bench/run.sh <31|32|33|30> [--local] [pytest args]
+# Builds the images and the plugin binary, runs the bench tests of that OBS version in a container and copies junit.xml,
+# the OBS logs and the screenshots to tests/bench/out/<ver>/. Without --local only tests not marked `local` run (what CI
+# runs); with it, only the `local` ones (timing tests, for a host with nothing else running).
+# Environment: BENCH_PREFIX (container name prefix, default jbb), JBM_BENCH_HOOKS (ON|OFF, default ON), JBM_SANITIZE.
+set -eu
+HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$HERE/../.." && pwd)"
+. "$HERE/versions.sh"
+
+SEL=${1:?usage: run.sh <31|32|33|30> [--local] [pytest args]}; shift
+OBS_VERSION=${OBS_VERSION_OF[$SEL]:?unknown OBS series $SEL}
+MARK="not local"; ARGS=()
+for a in "$@"; do
+  if [ "$a" = --local ]; then MARK=local; else ARGS+=("$a"); fi
+done
+PREFIX=${BENCH_PREFIX:-jbb}
+OUT="$HERE/out"; DEST="$OUT/$SEL"
+mkdir -p "$OUT/build" "$OUT/plugin" "$DEST"
+rm -rf "${DEST:?}"/*
+
+build_image() { # <series>
+  local s=$1 v=${OBS_VERSION_OF[$1]}
+  docker build -q -f "$HERE/Dockerfile" -t "jeetbot-bench:$v" --build-arg UBUNTU="${UBUNTU_OF[$s]}" \
+    --build-arg OBS_DEB_URL="$OBS_RELEASES/$v/OBS-Studio-$v-Ubuntu-${UBUNTU_OF[$s]}-x86_64.deb" \
+    --build-arg OBS_DEB_SHA256="${OBS_DEB_SHA256_OF[$s]}" "$HERE" > /dev/null
+}
+build_image "$SEL"
+
+# one binary for every version, built once in the 31.1.2 based image
+(
+  flock 9
+  build_image 31
+  docker build -q -f "$HERE/Dockerfile.build" -t jeetbot-bench-build "$HERE" > /dev/null
+  docker run --rm --name "$PREFIX-build-$$" --user "$(id -u):$(id -g)" -e HOME=/tmp \
+    -e JBM_BENCH_HOOKS="${JBM_BENCH_HOOKS:-ON}" ${JBM_SANITIZE:+-e JBM_SANITIZE="$JBM_SANITIZE"} \
+    -v "$REPO:/src" -v "$OUT/build:/build" -v "$OUT/plugin:/out" \
+    jeetbot-bench-build bash /src/tests/bench/build-plugin.sh
+) 9> "$OUT/build.lock"
+
+NAME="$PREFIX-$SEL-$$"
+cleanup() { docker rm -f "$NAME" > /dev/null 2>&1 || true; }
+trap cleanup EXIT
+docker run -d --name "$NAME" --shm-size 512m -e BENCH_OBS_SERIES="$SEL" \
+  -v "$OUT/plugin/jeetbot:/plugins/jeetbot:ro" -v "$HERE:/bench:ro" "jeetbot-bench:$OBS_VERSION" > /dev/null
+
+rc=0
+docker exec -w /bench -e BENCH_OBS_SERIES="$SEL" -e PYTHONDONTWRITEBYTECODE=1 "$NAME" \
+  python3 -m pytest -p no:cacheprovider --junitxml=/tmp/junit.xml -m "$MARK" "${ARGS[@]}" || rc=$?
+
+docker exec "$NAME" bash -c 'echo stop > /tmp/obsctl' > /dev/null 2>&1 || true
+docker cp "$NAME:/tmp/junit.xml" "$DEST/" 2> /dev/null || true
+docker exec "$NAME" bash -c 'mkdir -p /tmp/shots; cp /tmp/obs.log* /tmp/shots/ 2>/dev/null; true' > /dev/null 2>&1 || true
+docker cp "$NAME:/tmp/shots/." "$DEST/" 2> /dev/null || true
+exit $rc
