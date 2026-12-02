@@ -177,3 +177,22 @@ def test_saved_file_is_valid_json_after_kill(bench):
     bench.restart_obs(quit=False)
     assert read_collection() is not None
     wait_until(lambda: bench.row("media"), what="media listed after the kill")
+
+
+def test_ear_off_on_stock_row_is_saved(bench):
+    """R24: the ear switched off on a stock row whose saved settings say off already only turns OBS's own monitoring
+    off, and that change is on disk while OBS runs too: OBS does not save a monitoring change by itself."""
+    play_own(bench, db=-10)
+    assert bench.bench_req("monitor_set_source", {"source": "media", "state": "off"})["ok"]
+    bench.wait_state("media", "off")
+    bench.ws.set_input_audio_monitor_type("media", "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
+    bench.wait_state("media", "stock")
+    bench.restart_obs()  # the quit saves the collection, so no save of ours is pending after it
+    bench.wait_state("media", "stock")
+    assert saved_source("media")["monitoring_type"] == 2
+    assert saved_settings("media")["mode"] == "off"
+
+    assert bench.bench_req("monitor_set_source", {"source": "media", "state": "off"})["ok"]
+    bench.wait_state("media", "off")
+    wait_until(lambda: saved_source("media").get("monitoring_type", 0) == 0,
+               what="media saved with OBS's monitoring off")

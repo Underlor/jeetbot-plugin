@@ -492,8 +492,10 @@ jbm::ActionPlan Controller::user_action(const std::string &uuid, const jbm::User
 	}
 	if (plan.detach_first)
 		reconcile_one(uuid, reason);
-	if (plan.set_core_monitoring)
+	if (plan.set_core_monitoring) {
 		mon_api_set_user(src, *plan.set_core_monitoring); // no mutex held; its signal handler takes one
+		on_dirty_(); // OBS does not save a monitoring change by itself (R24)
+	}
 	reconcile_one(uuid, reason);
 	publish();
 	return plan;
