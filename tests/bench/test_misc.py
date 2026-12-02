@@ -55,10 +55,19 @@ def test_resync_restores_level(bench):
 def test_gap_is_reported(bench):
     """R34: a stall of the audio thread shows in a stats line of the source as a gap of at least 400 ms. The line that
     closes the period of the stall may be written just before the first chunk after the stall is forwarded, so the
-    gap can be in the line after it."""
+    gap can be in the line after it. Only a playing source gets the line: one in own but muted for me, whose
+    chunks all go unforwarded, gets none."""
     play_own(bench, db=-10)
+    bench.add_media("quiet")
+    bench.ws.set_input_volume("quiet", vol_mul=0)  # not in the recording that assert_level measures
+    assert bench.bench_req("monitor_set_source", {"source": "quiet", "state": "own", "muted": True})["ok"]
+    bench.wait_state("quiet", "own_muted")
     assert_level(bench, -10)  # audio is flowing: a stall before the first chunk leaves no gap to report
     rx = re.compile(r'stats "media": .*max_gap_ms=([0-9.]+)')
+    closed = len(rx.findall(log()))
+    # the periods after the next line have quiet muted throughout
+    wait_until(lambda: len(rx.findall(log())) > closed, ceiling=90, interval=2, what="a stats line of media")
+    quiet_from = len(log().splitlines())
     seen = len(rx.findall(log()))
     freeze_obs(500)
     try:
@@ -66,3 +75,5 @@ def test_gap_is_reported(bench):
                    what="a stats line with the gap")
     except AssertionError as e:
         raise AssertionError(f"{e}; {[ln for ln in log().splitlines() if 'jeetbot' in ln][-15:]}") from None
+    quiet = [ln for ln in log().splitlines()[quiet_from:] if 'stats "quiet"' in ln]
+    assert not quiet, quiet
