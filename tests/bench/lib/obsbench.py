@@ -156,6 +156,11 @@ def log():
         return ""
 
 
+def log_count(text):
+    """How many log lines contain `text`."""
+    return sum(1 for ln in log().splitlines() if text in ln)
+
+
 def log_lines(pattern):
     rx = re.compile(pattern)
     return [ln for ln in log().splitlines() if rx.search(ln)]
@@ -193,6 +198,10 @@ class Bench:
         self.ws = wait_until(attempt, ceiling=ceiling, interval=1, what="obs-websocket")
         self.warm = True
         return self.ws
+
+    def new_client(self, timeout=30):
+        """A second obs-websocket request client, for a thread of its own (one client is not thread-safe)."""
+        return obsws.ReqClient(host="127.0.0.1", port=4455, password=PASSWORD, timeout=timeout)
 
     def ensure_obs(self):
         if not obs_running():
@@ -255,9 +264,9 @@ class Bench:
         return self.restart_obs(env=env)
 
     # ---- bench interface ---------------------------------------------------------------------------------------
-    def bench_req(self, request, data=None):
+    def bench_req(self, request, data=None, client=None):
         """A request of the vendor jeetbot_bench (bench builds only) -> its responseData."""
-        r = self.ws.send("CallVendorRequest", {"vendorName": "jeetbot_bench", "requestType": request,
+        r = (client or self.ws).send("CallVendorRequest", {"vendorName": "jeetbot_bench", "requestType": request,
                                                "requestData": data or {}}, raw=True)
         return r.get("responseData", r)
 
@@ -287,13 +296,15 @@ class Bench:
         return self.bench_req("monitor_resync")
 
     # ---- scene helpers -----------------------------------------------------------------------------------------
-    def add_media(self, name="media", scene="bench"):
-        """Looped sine source (1 kHz, -12 dBFS), monitoring off, fader 0 dB."""
-        self.ws.create_input(scene, name, "ffmpeg_source",
-                             {"local_file": f"{ASSETS}/sine1k.wav", "looping": True, "close_when_inactive": False,
-                              "is_local_file": True}, True)
-        self.ws.set_input_audio_monitor_type(name, "OBS_MONITORING_TYPE_NONE")
+    def add_media(self, name="media", scene="bench", client=None):
+        """Looped sine source (1 kHz, -12 dBFS), monitoring off, fader 0 dB. -> the create_input response."""
+        ws = client or self.ws
+        r = ws.create_input(scene, name, "ffmpeg_source",
+                            {"local_file": f"{ASSETS}/sine1k.wav", "looping": True, "close_when_inactive": False,
+                             "is_local_file": True}, True)
+        ws.set_input_audio_monitor_type(name, "OBS_MONITORING_TYPE_NONE")
         self.warm = True
+        return r
 
     def add_browser(self, name="browser", scene="bench", page="browser.html"):
         self.ws.create_input(scene, name, "browser_source",
@@ -345,6 +356,45 @@ class Bench:
         rec = decode_rec(path)
         os.remove(path)
         return rms_db(mon[SR:SR * (1 + seconds)]), rms_db(rec[int(SR * 1.5):int(SR * (1.5 + seconds))])
+
+    def monitor_db(self, seconds=1.0):
+        """Level on the monitoring sink alone (no recording), dBFS RMS of the left channel; the first 0.5 s are skipped.
+        -200 when nothing plays."""
+        raw = f"/tmp/mon_{os.getpid()}_level.raw"
+        p = subprocess.Popen(["parec", "-d", f"{MONITOR_SINK}.monitor", "--format=s16le", "--rate=48000",
+                              "--channels=2", "--latency-msec=20", "--raw", raw])
+        time.sleep(seconds + 0.5)
+        p.terminate()
+        p.wait()
+        mon = read_raw_s16(raw)
+        os.remove(raw)
+        return rms_db(mon[SR // 2:])
+
+    def wait_monitor(self, target_db, tol=TOL, ceiling=40):
+        """Polls the monitor level until it is within `tol` of `target_db`; -> the level. The first reading after a
+        (re)start reads low, so a poll is what makes the check stable."""
+        seen = []
+
+        def at_level():
+            seen.append(self.monitor_db())
+            return abs(seen[-1] - target_db) <= tol
+        try:
+            wait_until(at_level, ceiling=ceiling, interval=0.05, what=f"monitor level {target_db:.2f} dB")
+        except AssertionError as e:
+            raise AssertionError(f"{e}; last readings {[round(x, 2) for x in seen[-4:]]}") from None
+        return seen[-1]
+
+    def wait_silent(self, ceiling=40):
+        """Polls until nothing reaches the monitoring sink."""
+        wait_until(lambda: self.monitor_db() < -100, ceiling=ceiling, interval=0.05, what="a silent monitor")
+
+    def set_own(self, source, db, client=None):
+        """The bench request that puts `source` in OWN at `db`; -> its answer."""
+        return self.bench_req("monitor_set_source", {"source": source, "state": "own", "db": db}, client)
+
+    def row(self, source):
+        """The monitor_get_state entry of `source` (name or uuid), None while it is not listed."""
+        return next((s for s in self.state()["sources"] if source in (s["name"], s["uuid"])), None)
 
     def clicks(self, seconds=12, stream=0):
         """Click onsets in the recording's audio track `stream` (0 = track 1) -> [(time s, peak dBFS)]."""
