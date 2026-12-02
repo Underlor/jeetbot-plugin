@@ -69,7 +69,6 @@ def number(ons, peaks, ref_first=None):
         else:
             for i in cyc:
                 nums[i] = base + 10 * c + min(9, max(0, int(round(ons[i] - ons[a_]))))
-    keep = nums > -10**8
     return nums, t0
 
 
@@ -153,10 +152,10 @@ def click_offsets(mkv):
     return [r[2] for r in rows]
 
 
-if __name__ == "__main__":
+def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("mkv"); ap.add_argument("--csv"); ap.add_argument("--json"); ap.add_argument("--stalls", default="")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     st = [float(x) for x in a.stalls.split(",") if x]
     R, rows = analyze(a.mkv, st)
     if a.csv:
@@ -166,4 +165,9 @@ if __name__ == "__main__":
                 f.write(f"{r[0]},{r[1]:.5f},{r[2]:.3f},{r[3]:.4f},{r[4]:.4f}\n")
     print(json.dumps(R, indent=1))
     if a.json:
-        json.dump(R, open(a.json, "w"), indent=1)
+        with open(a.json, "w") as f:
+            json.dump(R, f, indent=1)
+
+
+if __name__ == "__main__":
+    main()

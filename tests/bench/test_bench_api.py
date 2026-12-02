@@ -2,8 +2,6 @@
 interface."""
 import os
 
-import pytest
-
 from lib.obsbench import wait_until
 
 
