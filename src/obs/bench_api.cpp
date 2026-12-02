@@ -37,6 +37,10 @@ namespace {
 
 Controller *g_controller = nullptr;
 Dispatcher *g_ui = nullptr;
+obs_websocket_vendor g_vendor = nullptr;
+
+const char *const kRequests[] = {"monitor_get_state", "monitor_set_source", "test_set_monitoring_device",
+				 "monitor_resync",    "test_pause",         "test_set_tick"};
 
 struct Outcome {
 	bool ok = false;
@@ -46,6 +50,8 @@ struct Outcome {
 // Runs fn on T-UI and waits for it. The websocket thread holds no libobs lock and T-UI never waits for it.
 Outcome run_on_ui(std::function<Outcome()> fn)
 {
+	if (!g_ui)
+		return {false, "unloaded"};
 	auto promise = std::make_shared<std::promise<Outcome>>();
 	std::future<Outcome> result = promise->get_future();
 	g_ui->post([promise, fn = std::move(fn)] { promise->set_value(fn()); });
@@ -90,6 +96,10 @@ const char *state_name(jbm::RowState s)
 
 void get_state(obs_data_t *, obs_data_t *response, void *)
 {
+	if (!g_controller) {
+		answer(response, {false, "unloaded"});
+		return;
+	}
 	const auto snap = g_controller->snapshot();
 
 	OBSDataAutoRelease device = obs_data_create();
@@ -175,6 +185,8 @@ std::vector<jbm::UserAction> actions_for(const SetRequest &req, const RowView &r
 // On T-UI. Stops at the first action plan_action does not accept and answers with its error.
 Outcome set_source_on_ui(const SetRequest &req)
 {
+	if (!g_controller)
+		return {false, "unloaded"};
 	const auto snap = g_controller->snapshot();
 	const RowView *row = find_row(*snap, req.source);
 	if (!row)
@@ -208,6 +220,8 @@ void set_source(obs_data_t *request, obs_data_t *response, void *)
 void resync(obs_data_t *, obs_data_t *response, void *)
 {
 	answer(response, run_on_ui([] {
+		       if (!g_controller)
+			       return Outcome{false, "unloaded"};
 		       g_controller->resync();
 		       return Outcome{true, ""};
 	       }));
@@ -219,6 +233,8 @@ void set_monitoring_device(obs_data_t *request, obs_data_t *response, void *)
 	const std::string name = obs_data_get_string(request, "name");
 	const std::string id = obs_data_get_string(request, "id");
 	answer(response, run_on_ui([name, id] {
+		       if (!g_controller)
+			       return Outcome{false, "unloaded"};
 		       obs_set_audio_monitoring_device(name.c_str(), id.c_str());
 		       g_controller->reconcile_all();
 		       return Outcome{true, ""};
@@ -236,6 +252,8 @@ void test_set_tick(obs_data_t *request, obs_data_t *response, void *)
 {
 	const int ms = static_cast<int>(obs_data_get_int(request, "ms"));
 	answer(response, run_on_ui([ms] {
+		       if (!g_ui)
+			       return Outcome{false, "unloaded"};
 		       g_ui->set_tick_ms(ms);
 		       return Outcome{true, ""};
 	       }));
@@ -247,7 +265,7 @@ void bench_api_register(Controller &controller, Dispatcher &ui)
 {
 	g_controller = &controller;
 	g_ui = &ui;
-	obs_websocket_vendor vendor = obs_websocket_register_vendor("jeetbot_bench");
+	obs_websocket_vendor vendor = g_vendor = obs_websocket_register_vendor("jeetbot_bench");
 	if (!vendor) {
 		jb_log(LOG_WARNING, "bench interface not registered: obs-websocket is not available");
 		return;
@@ -259,4 +277,14 @@ void bench_api_register(Controller &controller, Dispatcher &ui)
 	obs_websocket_vendor_register_request(vendor, "test_pause", test_pause, nullptr);
 	obs_websocket_vendor_register_request(vendor, "test_set_tick", test_set_tick, nullptr);
 	jb_log(LOG_INFO, "bench interface registered");
+}
+
+void bench_api_unregister()
+{
+	if (g_vendor)
+		for (const char *request : kRequests)
+			obs_websocket_vendor_unregister_request(g_vendor, request);
+	g_vendor = nullptr;
+	g_controller = nullptr;
+	g_ui = nullptr;
 }

@@ -112,6 +112,9 @@ void obs_module_post_load(void)
 
 void obs_module_unload(void)
 {
+#ifdef JBM_BENCH_HOOKS
+	bench_api_unregister();
+#endif
 	// No handler of ours runs or posts after these two return.
 	if (g_events)
 		g_events->stop();
