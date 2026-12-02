@@ -18,6 +18,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "obs/bench_hooks.hpp"
 
+#include "obs/log.hpp"
+
 #include <util/platform.h>
 
 #include <atomic>
@@ -58,8 +60,11 @@ void bench_pause(const char *point)
 	if (!p)
 		return;
 	const int ms = p->ms.load(std::memory_order_relaxed);
-	if (ms > 0)
-		os_sleep_ms(static_cast<uint32_t>(ms));
+	if (ms <= 0)
+		return;
+	jb_log(LOG_INFO, "bench pause %s begin", point);
+	os_sleep_ms(static_cast<uint32_t>(ms));
+	jb_log(LOG_INFO, "bench pause %s end", point);
 }
 
 bool bench_set_pause(const char *point, int ms)
