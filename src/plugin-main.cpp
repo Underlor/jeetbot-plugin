@@ -21,6 +21,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "core/version.hpp"
 #include "obs/mon_api.hpp"
+#include "obs/load_probe.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -32,6 +33,8 @@ bool obs_module_load(void)
 		return false;
 	}
 	mon_api_init();
+	probe_log_load_info();
+	probe_register_ui();
 	obs_log(LOG_INFO, "loaded %s", PLUGIN_VERSION);
 	return true;
 }
