@@ -40,7 +40,21 @@ if(ENABLE_QT)
   )
 endif()
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/obs/settings_io.cpp src/obs/mon_api.cpp src/obs/twin.cpp src/obs/tap_cb.cpp)
+target_sources(
+  ${CMAKE_PROJECT_NAME}
+  PRIVATE
+    src/plugin-main.cpp
+    src/obs/settings_io.cpp
+    src/obs/mon_api.cpp
+    src/obs/twin.cpp
+    src/obs/tap_cb.cpp
+    src/obs/conflict_watch.cpp
+    src/obs/default_device.cpp
+)
+
+if(WIN32)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Ole32)
+endif()
 
 if(JBM_SANITIZE)
   target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -fsanitize=address)
