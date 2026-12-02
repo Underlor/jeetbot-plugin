@@ -303,11 +303,12 @@ void Controller::reconcile_one(const std::string &uuid, const char *reason)
 		tap.reset();
 	}
 
+	const bool trackable = is_input_with_audio(src) && !obs_source_removed(src); // no libobs call under mutex_
 	bool exists, fresh = false;
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 		exists = entries_.count(uuid) != 0;
-		if (!exists && is_input_with_audio(src) && !obs_source_removed(src)) {
+		if (!exists && trackable) {
 			entries_[uuid];
 			exists = fresh = true;
 		}
