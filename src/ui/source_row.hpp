@@ -12,8 +12,12 @@
 QString jb_tr(const char *key);
 
 class QLabel;
-class QSlider;
 class QToolButton;
+class QSlider;
+
+// A flat tool button that Tab reaches and Space or Enter presses. Its accessible name is the tooltip, since most of
+// these show a glyph only.
+QToolButton *jb_tool_button(const QString &text, const QString &tip, bool checkable = false);
 
 // One source in the list. Created once per source and reused; apply() brings it to the state of a snapshot.
 // T-UI only.
@@ -28,11 +32,13 @@ public:
 
 private:
 	void act(const jbm::UserAction &);
+	void step_level(float delta_db);
 
 	Controller &controller_;
 	std::string uuid_;
 	std::function<void()> after_action_;
 	QString name_text_;
+	float shown_db_ = 0;
 	QToolButton *ear_;
 	QLabel *name_;
 	QToolButton *mute_;

@@ -13,7 +13,9 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMetaObject>
+#include <QKeyEvent>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
@@ -33,16 +35,38 @@ namespace {
 constexpr const char *kDockId = "jeetbot_monitor_dock";
 constexpr const char *kGuideUrl = "https://github.com/Underlor/jeetbot-plugin#readme";
 
-// Clicking it calls on_click; used for the summary line of the block.
+// The summary line of the block. A click, Space or Enter calls on_click; Tab reaches it (a click does not focus it)
+// and a faint background shows where the focus is. Its accessible name is its text.
 class ClickLabel : public QLabel {
 public:
 	std::function<void()> on_click;
+
+	ClickLabel() { setFocusPolicy(Qt::TabFocus); }
 
 protected:
 	void mouseReleaseEvent(QMouseEvent *e) override
 	{
 		if (e->button() == Qt::LeftButton && on_click)
 			on_click();
+	}
+
+	void keyPressEvent(QKeyEvent *e) override
+	{
+		if ((e->key() == Qt::Key_Space || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) &&
+		    on_click) {
+			on_click();
+			return;
+		}
+		QLabel::keyPressEvent(e);
+	}
+
+	void paintEvent(QPaintEvent *e) override
+	{
+		if (hasFocus()) {
+			QPainter p(this);
+			p.fillRect(rect(), QColor(128, 128, 128, 50));
+		}
+		QLabel::paintEvent(e);
 	}
 };
 
@@ -65,16 +89,6 @@ QString count_text(const std::string &prefix, int n)
 {
 	static const char *const suffix[] = {".One", ".Few", ".Many"};
 	return jb_tr((prefix + suffix[plural_index(n)]).c_str()).arg(n);
-}
-
-QToolButton *flat_button(const QString &text, const QString &tip)
-{
-	auto *b = new QToolButton;
-	b->setAutoRaise(true);
-	b->setText(text);
-	b->setToolTip(tip);
-	b->setFocusPolicy(Qt::NoFocus);
-	return b;
 }
 
 void open_guide()
@@ -110,8 +124,8 @@ MonitorDock::MonitorDock(Controller &controller) : QWidget(nullptr), controller_
 	device_ = new QLabel;
 	device_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	device_->setToolTip(jb_tr("Header.DeviceTip"));
-	auto *resync = flat_button(QString::fromUtf8("⟳"), jb_tr("Header.ResyncTip"));
-	auto *guide = flat_button("?", jb_tr("Header.GuideTip"));
+	auto *resync = jb_tool_button(QString::fromUtf8("⟳"), jb_tr("Header.ResyncTip"));
+	auto *guide = jb_tool_button("?", jb_tr("Header.GuideTip"));
 	head->addWidget(device_, 1);
 	head->addWidget(resync);
 	head->addWidget(guide);
@@ -144,7 +158,7 @@ MonitorDock::MonitorDock(Controller &controller) : QWidget(nullptr), controller_
 	banner_text_->setWordWrap(true);
 	banner_text_->setTextFormat(Qt::PlainText);
 	auto *help = new QPushButton(jb_tr("Banner.Help"));
-	help->setFocusPolicy(Qt::NoFocus);
+	help->setAutoDefault(true); // Enter presses it, as Space does
 	banner_col->addWidget(banner_text_);
 	banner_col->addWidget(help, 0, Qt::AlignRight);
 	banner_->setVisible(false);
@@ -337,7 +351,9 @@ void MonitorDock::render_needs(const Snapshot &snap)
 	needs_box_->setVisible(needs_count_ > 0);
 	const QString count = count_text("Needs.Count", needs_count_);
 	const QString arrow = QString::fromUtf8(needs_expanded_ ? "▾ " : "▸ ");
-	needs_summary_->setText(arrow + jb_tr(needs_warning_ ? "Needs.Warning" : "Needs.Summary").arg(count));
+	const QString summary = arrow + jb_tr(needs_warning_ ? "Needs.Warning" : "Needs.Summary").arg(count);
+	needs_summary_->setText(summary);
+	needs_summary_->setAccessibleName(summary);
 	// The one warning of this block; colour only, so it reads on either theme.
 	needs_summary_->setStyleSheet(needs_warning_ ? "color: #e0a030;" : "");
 }

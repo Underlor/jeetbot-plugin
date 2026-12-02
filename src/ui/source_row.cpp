@@ -9,16 +9,21 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QKeyEvent>
 #include <QSlider>
 #include <QToolButton>
+#include <QWheelEvent>
 
 #include <cmath>
+#include <functional>
 
 #include "core/gain.hpp"
 
 namespace {
 
 constexpr int kSliderSteps = 10000;
+constexpr float kKeyStepDb = 0.1f;  // an arrow key
+constexpr float kPageStepDb = 1.0f; // Page Up / Page Down, and one notch of the wheel
 
 // A label that cuts long text with an ellipsis instead of widening the dock.
 class ElidedLabel : public QLabel {
@@ -38,16 +43,83 @@ protected:
 	}
 };
 
-QToolButton *make_button(const QString &text, const QString &tip, bool checkable = false)
+// QToolButton presses on Space only; Enter does the same here.
+class KeyButton : public QToolButton {
+protected:
+	void keyPressEvent(QKeyEvent *e) override
+	{
+		if (e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) {
+			click();
+			return;
+		}
+		QToolButton::keyPressEvent(e);
+	}
+};
+
+// The level slider. The wheel changes it only while it has focus (as OBS's mixer sliders do), so that scrolling
+// the list never moves a level. Keys and the wheel step in dB: a step of the slider position rounds back to the
+// same 0.1 dB near the top of the OBS curve and would do nothing there.
+class LevelSlider : public QSlider {
+public:
+	std::function<void(float)> on_step;
+
+	LevelSlider() : QSlider(Qt::Horizontal) { setFocusPolicy(Qt::StrongFocus); }
+
+protected:
+	void wheelEvent(QWheelEvent *e) override
+	{
+		if (!hasFocus()) {
+			e->ignore(); // the dock's scroll area gets it
+			return;
+		}
+		const int notches = e->angleDelta().y() / 120;
+		if (notches != 0 && on_step)
+			on_step(static_cast<float>(notches) * kPageStepDb);
+		e->accept();
+	}
+
+	void keyPressEvent(QKeyEvent *e) override
+	{
+		float delta = 0;
+		switch (e->key()) {
+		case Qt::Key_Right:
+		case Qt::Key_Up:
+			delta = kKeyStepDb;
+			break;
+		case Qt::Key_Left:
+		case Qt::Key_Down:
+			delta = -kKeyStepDb;
+			break;
+		case Qt::Key_PageUp:
+			delta = kPageStepDb;
+			break;
+		case Qt::Key_PageDown:
+			delta = -kPageStepDb;
+			break;
+		default:
+			QSlider::keyPressEvent(e);
+			return;
+		}
+		if (on_step)
+			on_step(delta);
+		e->accept();
+	}
+};
+
+} // namespace
+
+QToolButton *jb_tool_button(const QString &text, const QString &tip, bool checkable)
 {
-	auto *b = new QToolButton;
+	auto *b = new KeyButton;
 	b->setAutoRaise(true);
 	b->setText(text);
 	b->setToolTip(tip);
+	b->setAccessibleName(tip);
 	b->setCheckable(checkable);
-	b->setFocusPolicy(Qt::NoFocus);
 	return b;
 }
+
+namespace {
 
 void keep_space_when_hidden(QWidget *w)
 {
@@ -79,15 +151,16 @@ SourceRow::SourceRow(Controller &controller, const std::string &uuid, std::funct
 	  uuid_(uuid),
 	  after_action_(std::move(after_action))
 {
-	ear_ = make_button(QString(), QString());
+	ear_ = jb_tool_button(QString(), QString());
 	auto *name = new ElidedLabel;
 	name_ = name;
-	mute_ = make_button(QString::fromUtf8("🔇"), jb_tr("Row.MuteTip"), true);
-	stock_ = make_button("=", jb_tr("Row.StockTip"));
+	mute_ = jb_tool_button(QString::fromUtf8("🔇"), jb_tr("Row.MuteTip"), true);
+	stock_ = jb_tool_button("=", jb_tr("Row.StockTip"));
 	keep_space_when_hidden(mute_);
 	keep_space_when_hidden(stock_);
 
-	slider_ = new QSlider(Qt::Horizontal);
+	auto *slider = new LevelSlider;
+	slider_ = slider;
 	slider_->setRange(0, kSliderSteps);
 	slider_->setSingleStep(kSliderSteps / 1000); // 0.1 dB near the top of the OBS curve
 	slider_->setPageStep(kSliderSteps / 20);
@@ -131,7 +204,10 @@ SourceRow::SourceRow(Controller &controller, const std::string &uuid, std::funct
 		a.kind = jbm::UserAction::UseStock;
 		act(a);
 	});
-	// apply() blocks this signal, so what arrives here is the user: the mouse, the wheel or the keys.
+	slider->on_step = [this](float delta_db) {
+		step_level(delta_db);
+	};
+	// apply() blocks this signal, so what arrives here is the user dragging or jumping (Home, End).
 	connect(slider_, &QSlider::valueChanged, this, [this](int v) {
 		float db = jbm::pos_to_db(static_cast<float>(v) / kSliderSteps);
 		if (std::isfinite(db))
@@ -150,15 +226,27 @@ void SourceRow::act(const jbm::UserAction &a)
 		after_action_();
 }
 
+void SourceRow::step_level(float delta_db)
+{
+	const float db = std::round(jbm::clamp_db(shown_db_ + delta_db) * 10.0f) / 10.0f + 0.0f; // + 0: never -0.0
+	jbm::UserAction a;
+	a.kind = jbm::UserAction::SetLevel;
+	a.db = db;
+	act(a);
+}
+
 void SourceRow::apply(const RowView &v)
 {
+	shown_db_ = v.shown_db;
 	name_text_ = QString::fromStdString(v.name);
 	name_->setText(name_text_);
 	name_->setToolTip(name_text_);
 
 	const bool heard = v.row != jbm::RowState::Off;
 	ear_->setText(QString::fromUtf8(heard ? "◉" : "○"));
-	ear_->setToolTip(jb_tr(heard ? "Row.EarOnTip" : "Row.EarOffTip"));
+	const QString ear_tip = jb_tr(heard ? "Row.EarOnTip" : "Row.EarOffTip");
+	ear_->setToolTip(ear_tip);
+	ear_->setAccessibleName(ear_tip);
 	ear_->setEnabled(v.row != jbm::RowState::StockOnly);
 
 	const bool own = v.row == jbm::RowState::Own || v.row == jbm::RowState::OwnMuted ||
@@ -205,7 +293,7 @@ NeedsRow::NeedsRow(const std::string &uuid, const QString &name, QWidget *parent
 	auto *label = new ElidedLabel;
 	name_ = label;
 	auto *props = new QPushButton(jb_tr("Needs.Properties"));
-	props->setFocusPolicy(Qt::NoFocus);
+	props->setAutoDefault(true); // Enter presses it, as Space does
 
 	auto *row = new QHBoxLayout(this);
 	row->setContentsMargins(0, 1, 0, 1);
