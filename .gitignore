@@ -32,3 +32,6 @@
 
 # Bench output (logs, junit, plugin build)
 /tests/bench/out/
+
+# Python bytecode
+__pycache__/
