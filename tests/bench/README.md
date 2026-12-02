@@ -69,6 +69,17 @@ kills it and fails with the name of that file.
 - `test_misc.py`: Audio Monitor hint, resync level, stall report; `test_old_obs.py`: refusal on OBS 30.2.3 (`run.sh 30 -k refuses`).
 - `saved.py`: reading and editing the collection file on disk, and the shared setups of these tests.
 
+## Timing tests (local only)
+
+- `test_latency.py`: the delay of the twin against stock monitoring, the start latch and the resync, the stall, the save
+  bound. Every test is marked `local`: `run.sh <ver> --local`, on a host with nothing else running, never in a workflow.
+  A click source plays on track 1, a capture of the monitoring device on track 2; the delay is the difference of the click
+  onsets in the recording. `lib/latency.py` holds that setup. The capture is a conflict by design, so these tests start OBS
+  with `JEETBOT_BENCH_IGNORE_CONFLICT=1`.
+- `longrun.py <ver> --hours 3` (`--minutes` for a smoke run, `--sequential` for a host that allows one container): stock
+  and OWN in containers of their own; writes `out/longrun-<ver>/longrun.csv`, `summary.txt` and the logs of each mode.
+- `tools/analyze_tracks.py file.mkv` runs the same click analyzer on any recording.
+
 ## Rules for tests
 
 - No wall-clock assert in a test that runs in CI: poll with `wait_until` / `wait_state`; "by a trigger, not by the tick" is
