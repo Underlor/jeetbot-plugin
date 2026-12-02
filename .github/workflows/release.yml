@@ -30,7 +30,9 @@ jobs:
         run: |
           mkdir unpacked
           for z in dist/*.zip; do unzip -q "$z" -d "unpacked/$(basename "$z" .zip)"; done
-          find unpacked -name '*.dll' -print0 | xargs -0 tools/scan_hooks.sh
+          count=$(find unpacked -name '*.dll' | wc -l)
+          if [ "$count" -eq 0 ]; then echo "no DLL in the product zip: nothing to scan"; exit 1; fi
+          find unpacked -name '*.dll' -print0 | xargs -0 -r tools/scan_hooks.sh
 
       - name: Checksums
         run: cd dist && sha256sum -- *.zip > SHA256SUMS && cat SHA256SUMS

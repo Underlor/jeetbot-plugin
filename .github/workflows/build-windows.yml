@@ -53,6 +53,13 @@ jobs:
           target: x64
           config: ${{ env.CONFIG }}
 
+      - name: Scan the built DLL for the test interface
+        shell: bash
+        run: |
+          count=$(find build_x64 -name '${{ steps.setup.outputs.name }}.dll' | wc -l)
+          if [ "$count" -eq 0 ]; then echo "no plugin DLL in build_x64: nothing to scan"; exit 1; fi
+          find build_x64 -name '${{ steps.setup.outputs.name }}.dll' -print0 | xargs -0 -r tools/scan_hooks.sh
+
       - name: Package plugin
         uses: ./.github/actions/package-plugin
         with:
