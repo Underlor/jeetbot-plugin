@@ -40,7 +40,7 @@ if(ENABLE_QT)
   )
 endif()
 
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/obs/settings_io.cpp src/obs/mon_api.cpp)
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/plugin-main.cpp src/obs/settings_io.cpp src/obs/mon_api.cpp src/obs/twin.cpp src/obs/tap_cb.cpp)
 
 if(JBM_SANITIZE)
   target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -fsanitize=address)
@@ -49,7 +49,10 @@ endif()
 
 if(JBM_BENCH_HOOKS)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE JBM_BENCH_HOOKS=1)
-  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/obs/bench_hooks.cpp src/obs/bench_api.cpp)
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/obs/bench_hooks.cpp)
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/obs/bench_api.cpp")
+    target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/obs/bench_api.cpp)
+  endif()
 endif()
 
 if(JBM_BUILD_TESTS)
