@@ -99,6 +99,7 @@ ActionPlan plan_action(const SourceFacts &f, const UserAction &a)
 			s.db = f.s.has_db ? clamp_db(f.s.db) : clamp_db(f.fader_db);
 			s.has_db = true;
 			s.mode = Mode::Own;
+			s.muted = false; // the ear means "heard"; mute-for-me is its own button
 			return accept(f, s);
 		}
 		s.mode = Mode::Off;

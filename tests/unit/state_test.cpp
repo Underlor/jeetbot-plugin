@@ -95,6 +95,20 @@ TEST_CASE("R2 ear_on_uses_remembered_level_else_fader")
 	CHECK(d.twin_mul == doctest::Approx(db_to_mul(-30.0f)));
 }
 
+TEST_CASE("R2 ear_on_clears_mute_for_me")
+{
+	SourceFacts f = base();
+	f.s.muted = true;
+	f.s.has_db = true;
+	f.s.db = -20.0f;
+	const ActionPlan p = plan_action(f, toggle());
+	REQUIRE(p.ok);
+	CHECK_FALSE(p.s.muted);
+	const Decision d = decide(apply(f, p));
+	CHECK(d.row == RowState::Own);
+	CHECK(d.forward);
+}
+
 TEST_CASE("R3 slider_in_stock_takes_over")
 {
 	SourceFacts f = base();
