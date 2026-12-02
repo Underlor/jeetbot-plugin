@@ -530,6 +530,9 @@ void Controller::suspend()
 void Controller::shutdown()
 {
 	suspend();
+	// Nothing resumes after this. From here on an audio_monitoring handler does nothing, so none posts to the
+	// dispatcher, which unload destroys before the controller.
+	handler_gate().close();
 }
 
 void Controller::resync()

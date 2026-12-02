@@ -42,8 +42,8 @@ OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 
 namespace {
 
-// Destroyed in obs_module_unload in the reverse order of creation. The controller's posted calls capture
-// it, so the dispatcher that holds them goes first, while the controller still exists.
+// Destroyed in obs_module_unload: the dispatcher first, while the controller that its pending calls capture
+// still exists, then the events, then the controller.
 std::unique_ptr<QtDispatcher> g_ui;
 std::unique_ptr<Controller> g_controller;
 std::unique_ptr<Events> g_events;
@@ -114,7 +114,8 @@ void obs_module_unload(void)
 #ifdef JBM_BENCH_HOOKS
 	bench_api_unregister();
 #endif
-	// No handler of ours runs or posts after these two return.
+	// No source, frontend or capture handler of ours runs or posts after these two return; the audio_monitoring
+	// handlers stop in shutdown(). All of that happens before the dispatcher goes.
 	if (g_events)
 		g_events->stop();
 	if (g_controller)
