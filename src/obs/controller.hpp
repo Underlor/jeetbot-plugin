@@ -7,6 +7,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -54,7 +55,8 @@ struct Entry {
 	float shown_db = 0;
 	bool can_enter_own = false;
 	bool am_filter = false;
-	bool conflict = false; // the conflict as the last pass saw it
+	bool conflict = false;           // the conflict as the last pass saw it
+	uint64_t monitoring_signals = 0; // audio_monitoring signals so far; a pass posted by an earlier one is skipped
 };
 
 class Controller {
@@ -96,9 +98,11 @@ private:
 	struct Gathered;
 
 	static void audio_monitoring_cb(void *, calldata_t *);
-	void on_audio_monitoring(obs_source_t *);
+	void on_audio_monitoring(obs_source_t *, jbm::CoreMon core);
 
-	void reconcile_one(const std::string &uuid, const char *reason);
+	// core: OBS's monitoring of the source as a signal reported it, in place of what the source says now.
+	void reconcile_one(const std::string &uuid, const char *reason,
+			   std::optional<jbm::CoreMon> core = std::nullopt);
 	Gathered gather(obs_source_t *src, const std::string &uuid) const;
 	void apply_decision(const std::string &uuid, obs_source_t *src, std::shared_ptr<Tap> &tap,
 			    const jbm::Decision &d);

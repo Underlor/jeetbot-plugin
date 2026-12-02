@@ -35,6 +35,19 @@ void *find_symbol(const char *name)
 #endif
 }
 
+// For the type getter and for the "audio_monitoring" payload, which carries a type on OBS 33 too.
+jbm::CoreMon core_of_type(int type)
+{
+	switch (type) {
+	case kTypeMonitorOnly:
+		return jbm::CoreMon::MonitorOnly;
+	case kTypeMonitorAndOutput:
+		return jbm::CoreMon::On;
+	default:
+		return jbm::CoreMon::Off;
+	}
+}
+
 } // namespace
 
 void mon_api_init()
@@ -70,16 +83,8 @@ jbm::CoreMon mon_api_get(obs_source_t *source)
 {
 	if (g_get_enabled)
 		return g_get_enabled(source) ? jbm::CoreMon::On : jbm::CoreMon::Off;
-	if (g_get_type) {
-		switch (g_get_type(source)) {
-		case kTypeMonitorOnly:
-			return jbm::CoreMon::MonitorOnly;
-		case kTypeMonitorAndOutput:
-			return jbm::CoreMon::On;
-		default:
-			return jbm::CoreMon::Off;
-		}
-	}
+	if (g_get_type)
+		return core_of_type(g_get_type(source));
 	return jbm::CoreMon::Off;
 }
 
@@ -99,7 +104,7 @@ void mon_api_set_twin(obs_source_t *source, bool on)
 		g_set_type(source, on ? kTypeMonitorOnly : kTypeNone);
 }
 
-bool mon_api_signal_is_on(calldata_t *data)
+jbm::CoreMon mon_api_signal_value(calldata_t *data)
 {
-	return calldata_int(data, "type") != kTypeNone;
+	return core_of_type(static_cast<int>(calldata_int(data, "type")));
 }

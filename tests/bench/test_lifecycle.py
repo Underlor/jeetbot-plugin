@@ -1,7 +1,6 @@
 """Lifecycle: OBS exit, scene collection switches and reloads, the monitoring sink going away (R20, R23, R27, R55)."""
 import json
 import subprocess
-import threading
 import time
 
 import pytest
@@ -208,26 +207,6 @@ def _start_with_aux(bench, env=None):
     bench.seed_collection(collection, name="bench", env=env)
 
 
-def _monitoring_on_while_ui_asleep(bench, name):
-    """Turns OBS's own monitoring on for `name` while OBS's UI thread sleeps in a pass of ours. libobs emits
-    audio_monitoring before it stores the new type, so the pass our handler posts then runs after the store."""
-    assert bench.pause("reconcile_apply", 500) == {"ok": True}
-    begins = log_count("bench pause reconcile_apply begin")
-    other = bench.new_client()
-    sender = threading.Thread(target=lambda: bench.bench_req(
-        "monitor_set_source", {"source": "keep", "db": -10}, client=other))  # a pass that changes nothing
-    sender.start()
-    try:
-        wait_until(lambda: log_count("bench pause reconcile_apply begin") > begins, interval=0.01,
-                   what="a pass of ours asleep on the UI thread")
-        ends = log_count("bench pause reconcile_apply end")
-        bench.ws.set_input_audio_monitor_type(name, "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
-        assert log_count("bench pause reconcile_apply end") == ends, "the UI thread woke before the type was stored"
-    finally:
-        bench.pause("reconcile_apply", 0)
-        sender.join()
-
-
 def _reload_scenario(bench, own):
     """Sources keep (shown), gone1 and gone2 (hidden: no mixer entry keeps them alive), all in own with `own`, and
     aux in own too; the collection is duplicated into "dup" while gone1 is destroyed, then renamed to "renamed"
@@ -277,9 +256,10 @@ def test_collection_duplicate_and_rename_while_destroying(bench):
             bench.pause(point, 0)
     # aux died when OBS let go of the global devices, and its destroy reached us after the cleanup, so the
     # renamed collection brought it back under the uuid of an entry we still had: OBS's own monitoring turned
-    # on for the new object must still take the row to stock at once, not at the next tick
+    # on for the new object must still take the row to stock at once, not at the next tick. Turned on from the
+    # websocket thread, where libobs signals the new type before it stores it.
     bench.wait_state("aux", "own")
-    _monitoring_on_while_ui_asleep(bench, "aux")
+    bench.ws.set_input_audio_monitor_type("aux", "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
     bench.wait_state("aux", "stock")
     bench.set_tick(2000)
     bench.wait_monitor(REF_DB - 10)

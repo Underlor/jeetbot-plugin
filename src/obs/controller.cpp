@@ -145,17 +145,38 @@ void Controller::audio_monitoring_cb(void *, calldata_t *cd)
 	obs_source_t *src = static_cast<obs_source_t *>(calldata_ptr(cd, "source"));
 	if (!src)
 		return;
-	handler_gate().run([src](Controller &c) { c.on_audio_monitoring(src); });
+	const jbm::CoreMon core = mon_api_signal_value(cd);
+	handler_gate().run([src, core](Controller &c) { c.on_audio_monitoring(src, core); });
 }
 
-void Controller::on_audio_monitoring(obs_source_t *src)
+void Controller::on_audio_monitoring(obs_source_t *src, jbm::CoreMon core)
 {
 	// Stop forwarding inside the signal, before OBS's own monitor exists; the posted pass decides again.
 	yield_now(src);
-	const char *uuid = obs_source_get_uuid(src);
-	if (!uuid)
+	const char *uuid_c = obs_source_get_uuid(src);
+	if (!uuid_c)
 		return;
-	ui_.post([this, id = std::string(uuid)] { reconcile(id); });
+	const std::string uuid = uuid_c;
+	uint64_t seq = 0;
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		auto it = entries_.find(uuid);
+		if (it != entries_.end())
+			seq = ++it->second.monitoring_signals;
+	}
+	// libobs stores the new value only after the signal, so the pass can run before it does: it takes the value
+	// from the signal. Only the pass of the last signal runs: the values before it no longer hold, and on and
+	// off again leaves the source as it was (R6).
+	ui_.post([this, uuid, core, seq] {
+		{
+			std::lock_guard<std::mutex> lock(mutex_);
+			auto it = entries_.find(uuid);
+			if (it != entries_.end() && it->second.monitoring_signals != seq)
+				return; // a later signal has posted its own pass
+		}
+		reconcile_one(uuid, "obs", core);
+		publish();
+	});
 }
 
 std::shared_ptr<Tap> Controller::tap_of(const std::string &uuid) const
@@ -265,7 +286,7 @@ void Controller::apply_decision(const std::string &uuid, obs_source_t *src, std:
 		tap->set_gain(d.twin_mul); // the tap skips a level it already has
 }
 
-void Controller::reconcile_one(const std::string &uuid, const char *reason)
+void Controller::reconcile_one(const std::string &uuid, const char *reason, std::optional<jbm::CoreMon> core)
 {
 	if (suspended_)
 		return;
@@ -312,6 +333,8 @@ void Controller::reconcile_one(const std::string &uuid, const char *reason)
 	}
 
 	Gathered g = gather(src, uuid);
+	if (core)
+		g.facts.core = *core;
 	jbm::Decision d = jbm::decide(g.facts);
 	if (d.write_mode_off) { // R22
 		g.facts.s.mode = jbm::Mode::Off;

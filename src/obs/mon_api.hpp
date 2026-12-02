@@ -13,4 +13,5 @@ jbm::CoreMon mon_api_get(obs_source_t *);       // type family: Off/MonitorOnly/
 void mon_api_set_user(obs_source_t *, bool on); // on = monitor and output (type) / true (bool)
 void mon_api_set_twin(obs_source_t *, bool on); // on = monitor only (type) / true (bool)
 const char *mon_api_family();                   // "bool", "type" or "none"
-bool mon_api_signal_is_on(calldata_t *);        // "audio_monitoring" payload: int "type" != 0
+// The "audio_monitoring" payload: the new value, which libobs stores only after the signal.
+jbm::CoreMon mon_api_signal_value(calldata_t *);
