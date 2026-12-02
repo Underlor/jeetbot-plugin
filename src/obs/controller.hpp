@@ -57,6 +57,7 @@ struct Entry {
 	bool am_filter = false;
 	bool conflict = false;           // the conflict as the last pass saw it
 	uint64_t monitoring_signals = 0; // audio_monitoring signals so far; a pass posted by an earlier one is skipped
+	uintptr_t hooked = 0;            // the object the audio_monitoring handler is on, until its destroy
 };
 
 class Controller {
@@ -103,6 +104,7 @@ private:
 	// core: OBS's monitoring of the source as a signal reported it, in place of what the source says now.
 	void reconcile_one(const std::string &uuid, const char *reason,
 			   std::optional<jbm::CoreMon> core = std::nullopt);
+	void hook_monitoring(const std::string &uuid, obs_source_t *src);
 	Gathered gather(obs_source_t *src, const std::string &uuid) const;
 	void apply_decision(const std::string &uuid, obs_source_t *src, std::shared_ptr<Tap> &tap,
 			    const jbm::Decision &d);

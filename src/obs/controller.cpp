@@ -322,10 +322,9 @@ void Controller::reconcile_one(const std::string &uuid, const char *reason, std:
 	}
 	if (!exists)
 		return;
-	// On every pass, before anything below can attach: an entry can outlive its object, and a new object can
-	// come back under the same uuid (undo, a renamed collection). libobs connects a callback and data once.
-	signal_handler_connect(obs_source_get_signal_handler(src), "audio_monitoring", &Controller::audio_monitoring_cb,
-			       nullptr);
+	// Before anything below can attach: an entry can outlive its object, and a new object can come back under
+	// the same uuid (undo, a renamed collection).
+	hook_monitoring(uuid, src);
 
 	if (obs_source_removed(src)) {
 		retire(uuid, src, reason);
@@ -372,6 +371,23 @@ void Controller::reconcile_one(const std::string &uuid, const char *reason, std:
 			why = "conflict";
 		log_state(g.name, g.type_id, old_row, d.row, d.shown_db, why);
 	}
+}
+
+// Connects the "audio_monitoring" handler once per object, not on every pass: the connect takes the signal's lock,
+// which another handler of that signal can hold while it waits for this thread. The object is known by its
+// address, which source_gone forgets before libobs frees the object.
+void Controller::hook_monitoring(const std::string &uuid, obs_source_t *src)
+{
+	const uintptr_t object = reinterpret_cast<uintptr_t>(src);
+	{
+		std::lock_guard<std::mutex> lock(mutex_);
+		if (entries_[uuid].hooked == object)
+			return;
+	}
+	signal_handler_connect(obs_source_get_signal_handler(src), "audio_monitoring", &Controller::audio_monitoring_cb,
+			       nullptr);
+	std::lock_guard<std::mutex> lock(mutex_);
+	entries_[uuid].hooked = object;
 }
 
 void Controller::reconcile(const std::string &uuid)
@@ -613,8 +629,13 @@ void Controller::source_gone(obs_source_t *src)
 	{
 		std::lock_guard<std::mutex> lock(mutex_);
 		auto it = entries_.find(uuid);
-		if (it != entries_.end() && it->second.tap && it->second.tap->is_for(src))
-			tap = std::move(it->second.tap);
+		if (it != entries_.end()) {
+			// libobs frees the object after this signal, and a new one can get its address.
+			if (it->second.hooked == reinterpret_cast<uintptr_t>(src))
+				it->second.hooked = 0;
+			if (it->second.tap && it->second.tap->is_for(src))
+				tap = std::move(it->second.tap);
+		}
 	}
 	if (tap) {
 		bench_pause("destroy_detach");
