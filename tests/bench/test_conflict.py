@@ -69,10 +69,15 @@ def measure_tracks(bench, seconds=4, sink="mon", tracks=(0,)):
     return rms_db(mon[SR:SR * (1 + seconds)]), recs
 
 
-def assert_playing(bench, db=OWN_DB, sink="mon"):
-    """OWN plays: the monitor is at reference + `db`, the recording at the fader level (R2)."""
-    bench.warm = True  # a twin that starts forwarding reads 0.1-0.5 dB low at first, as a re-activated source does
-    mon, (rec,) = measure_tracks(bench, sink=sink)
+def assert_playing(bench, db=OWN_DB, sink="mon", tries=3):
+    """OWN plays: the monitor is at reference + `db`, the recording at the fader level (R2). A twin that starts
+    forwarding reads 0.1-0.5 dB low for a while, as a re-activated source does: the level is polled, and it is the last
+    reading that counts."""
+    for _ in range(tries):
+        bench.warm = True
+        mon, (rec,) = measure_tracks(bench, sink=sink)
+        if abs(mon - (REF_DB + db)) <= TOL:
+            break
     assert abs(mon - (REF_DB + db)) <= TOL, f"monitor {mon:.2f} dB, expected {REF_DB + db:.2f}"
     assert abs(rec - REF_DB) <= TOL, f"recording {rec:.2f} dB, expected {REF_DB:.2f}"
 
