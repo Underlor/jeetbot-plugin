@@ -109,8 +109,8 @@ SourceRow::SourceRow(Controller &controller, const std::string &uuid, std::funct
 	grid->addWidget(stock_, 0, 3);
 	auto *level = new QHBoxLayout;
 	level->setSpacing(8);
-	level->addWidget(slider_, 3);
-	level->addWidget(state_, 2);
+	level->addWidget(slider_, 4);
+	level->addWidget(state_, 5);
 	grid->addLayout(level, 1, 1, 1, 3);
 	grid->addWidget(hint_, 2, 1, 1, 3);
 	grid->setColumnStretch(1, 1);
