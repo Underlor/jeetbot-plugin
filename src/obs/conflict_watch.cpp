@@ -2,35 +2,28 @@
 
 #include <obs.h>
 
-#include <mutex>
-
 #include "obs/bench_hooks.hpp"
 #include "obs/default_device.hpp"
+#include "obs/handler_gate.hpp"
 #include "obs/log.hpp"
 
 namespace {
 
-// The trigger lives for the whole process: per-source connections are never disconnected, so their handlers
-// must have something valid to run against whenever a capture signals. stop() empties it; a handler
-// that finds it empty does nothing. The mutex is held across the call, so after stop() returns no
-// handler is inside the trigger.
-struct TriggerSlot {
-	std::mutex mutex;
+// The trigger the capture handlers run against; it lives as long as the process, like their connections.
+struct Trigger {
+	HandlerGate<const std::function<void()>> gate;
 	std::function<void()> fn;
 };
 
-TriggerSlot &slot()
+Trigger &capture_trigger()
 {
-	static TriggerSlot s;
-	return s;
+	static Trigger t;
+	return t;
 }
 
 void on_signal(void *, calldata_t *)
 {
-	TriggerSlot &s = slot();
-	std::lock_guard<std::mutex> lock(s.mutex);
-	if (s.fn)
-		s.fn();
+	capture_trigger().gate.run([](const std::function<void()> &fn) { fn(); });
 }
 
 constexpr uint32_t kDedupVersion = 32u << 24;
@@ -90,11 +83,9 @@ std::string device_id_of(obs_source_t *src)
 
 void ConflictWatch::start(std::function<void()> trigger)
 {
-	{
-		TriggerSlot &s = slot();
-		std::lock_guard<std::mutex> lock(s.mutex);
-		s.fn = std::move(trigger);
-	}
+	Trigger &t = capture_trigger();
+	t.fn = std::move(trigger);
+	t.gate.open(&t.fn);
 	if (obs_get_version() >= kDedupVersion && !dedup_connected_) {
 		signal_handler_connect(obs_get_signal_handler(), "deduplication_changed", on_signal, nullptr);
 		dedup_connected_ = true;
@@ -103,15 +94,14 @@ void ConflictWatch::start(std::function<void()> trigger)
 
 void ConflictWatch::stop()
 {
-	// Disconnect first: it waits for a handler that is running, and the global handler is the only
-	// one we can take away. The per-source ones stay and find the slot empty.
+	// The global handler is the only one we can take away. The per-source ones stay and find the gate closed.
 	if (dedup_connected_) {
 		signal_handler_disconnect(obs_get_signal_handler(), "deduplication_changed", on_signal, nullptr);
 		dedup_connected_ = false;
 	}
-	TriggerSlot &s = slot();
-	std::lock_guard<std::mutex> lock(s.mutex);
-	s.fn = nullptr;
+	Trigger &t = capture_trigger();
+	t.gate.close();
+	t.fn = nullptr;
 }
 
 void ConflictWatch::rescan()

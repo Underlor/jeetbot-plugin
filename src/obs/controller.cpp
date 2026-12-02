@@ -9,6 +9,7 @@
 
 #include "core/gain.hpp"
 #include "obs/bench_hooks.hpp"
+#include "obs/handler_gate.hpp"
 #include "obs/log.hpp"
 #include "obs/mon_api.hpp"
 #include "obs/settings_io.hpp"
@@ -18,18 +19,11 @@ namespace {
 constexpr int kResyncHoldMs = 500;
 constexpr uint64_t kStatsPeriodNs = 60ull * 1000000000ull;
 
-// The controller the "audio_monitoring" handlers run against. Per-source connections are never disconnected,
-// so a handler may run after the controller is gone; it then finds the slot empty. The mutex is held across
-// the call, so the destructor waits for a handler that is inside.
-struct HandlerSlot {
-	std::mutex mutex;
-	void *controller = nullptr;
-};
-
-HandlerSlot &handler_slot()
+// The controller the "audio_monitoring" handlers run against.
+HandlerGate<Controller> &handler_gate()
 {
-	static HandlerSlot s;
-	return s;
+	static HandlerGate<Controller> g;
+	return g;
 }
 
 // One strong reference for the length of a scope, and no longer.
@@ -138,17 +132,12 @@ Controller::Controller(Dispatcher &ui, std::function<void()> on_changed, std::fu
 	  on_dirty_(std::move(on_dirty)),
 	  snapshot_(std::make_shared<const Snapshot>())
 {
-	HandlerSlot &s = handler_slot();
-	std::lock_guard<std::mutex> lock(s.mutex);
-	s.controller = this;
+	handler_gate().open(this);
 }
 
 Controller::~Controller()
 {
-	HandlerSlot &s = handler_slot();
-	std::lock_guard<std::mutex> lock(s.mutex);
-	if (s.controller == this)
-		s.controller = nullptr;
+	handler_gate().close();
 }
 
 void Controller::audio_monitoring_cb(void *, calldata_t *cd)
@@ -156,10 +145,7 @@ void Controller::audio_monitoring_cb(void *, calldata_t *cd)
 	obs_source_t *src = static_cast<obs_source_t *>(calldata_ptr(cd, "source"));
 	if (!src)
 		return;
-	HandlerSlot &s = handler_slot();
-	std::lock_guard<std::mutex> lock(s.mutex);
-	if (s.controller)
-		static_cast<Controller *>(s.controller)->on_audio_monitoring(src);
+	handler_gate().run([src](Controller &c) { c.on_audio_monitoring(src); });
 }
 
 void Controller::on_audio_monitoring(obs_source_t *src)
