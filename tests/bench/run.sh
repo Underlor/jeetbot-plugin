@@ -3,9 +3,11 @@
 # Builds the images and the plugin binary, runs the bench tests of that OBS version in a container and copies junit.xml,
 # the OBS logs and the screenshots to tests/bench/out/<ver>/. Without --local only tests not marked `local` run (what CI
 # runs); with it, only the `local` ones (timing tests, for a host with nothing else running).
-# Environment: BENCH_PREFIX (container name prefix, default jbb), JBM_BENCH_HOOKS (ON|OFF, default ON), JBM_SANITIZE,
-# BENCH_DEST (folder under out/ for the results, default the series), BENCH_CMD (a shell command run in /bench in place
-# of pytest: longrun.py uses it).
+# Environment: BENCH_PREFIX (container name prefix, default jbb), JBM_BENCH_HOOKS (ON|OFF, default ON), JBM_SANITIZE
+# (ON: the plugin is built with AddressSanitizer and OBS runs with its runtime preloaded; findings land in
+# out/<ver>/asan.*), BENCH_BUILD_ONLY=1 (build the plugin binary, run no tests), BENCH_PREBUILT=1 (use the binary
+# already in out/plugin instead of building one), BENCH_DEST (folder under out/ for the results, default the series),
+# BENCH_CMD (a shell command run in /bench in place of pytest: longrun.py uses it).
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -31,7 +33,7 @@ build_image() { # <series>
 build_image "$SEL"
 
 # one binary for every version, built once in the 31.1.2 based image
-(
+[ -n "${BENCH_PREBUILT:-}" ] || (
   flock 9
   build_image 31
   docker build -q -f "$HERE/Dockerfile.build" -t jeetbot-bench-build "$HERE" > /dev/null
@@ -41,11 +43,23 @@ build_image "$SEL"
     jeetbot-bench-build bash /src/tests/bench/build-plugin.sh
 ) 9> "$OUT/build.lock"
 
+[ -z "${BENCH_BUILD_ONLY:-}" ] || exit 0
+
+IMAGE="jeetbot-bench:$OBS_VERSION"; RUN_ENV=()
+if [ -n "${JBM_SANITIZE:-}" ]; then
+  # the ASan runtime (gcc-13 builds against libasan8) goes into a derived image, and is preloaded into OBS only.
+  # LeakSanitizer stays off: OBS leaks by itself, and leaks are covered by the baseline comparison of the fixture.
+  printf 'FROM jeetbot-bench:%s\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends libasan8 && rm -rf /var/lib/apt/lists/*\nUSER obs\n' \
+    "$OBS_VERSION" | docker build -q -t "jeetbot-bench-asan:$OBS_VERSION" - > /dev/null
+  IMAGE="jeetbot-bench-asan:$OBS_VERSION"
+  RUN_ENV=(-e BENCH_OBS_LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libasan.so.8 -e ASAN_OPTIONS=detect_leaks=0:log_path=/tmp/asan)
+fi
+
 NAME="$PREFIX-$SEL-$$"
 cleanup() { docker rm -f "$NAME" > /dev/null 2>&1 || true; }
 trap cleanup EXIT
-docker run -d --name "$NAME" --shm-size 512m --cap-add SYS_PTRACE -e BENCH_OBS_SERIES="$SEL" \
-  -v "$OUT/plugin/jeetbot:/plugins/jeetbot:ro" -v "$HERE:/bench:ro" "jeetbot-bench:$OBS_VERSION" > /dev/null
+docker run -d --name "$NAME" --shm-size 512m --cap-add SYS_PTRACE -e BENCH_OBS_SERIES="$SEL" ${RUN_ENV[@]+"${RUN_ENV[@]}"} \
+  -v "$OUT/plugin/jeetbot:/plugins/jeetbot:ro" -v "$HERE:/bench:ro" "$IMAGE" > /dev/null
 
 rc=0
 if [ -n "${BENCH_CMD:-}" ]; then
@@ -57,6 +71,6 @@ fi
 
 docker exec "$NAME" bash -c 'echo stop > /tmp/obsctl' > /dev/null 2>&1 || true
 docker cp "$NAME:/tmp/junit.xml" "$DEST/" 2> /dev/null || true
-docker exec "$NAME" bash -c 'mkdir -p /tmp/shots; cp /tmp/obs.log* /tmp/shots/ 2>/dev/null; true' > /dev/null 2>&1 || true
+docker exec "$NAME" bash -c 'mkdir -p /tmp/shots; cp /tmp/obs.log* /tmp/asan.* /tmp/shots/ 2>/dev/null; true' > /dev/null 2>&1 || true
 docker cp "$NAME:/tmp/shots/." "$DEST/" 2> /dev/null || true
 exit $rc

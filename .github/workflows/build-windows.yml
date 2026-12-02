@@ -1,0 +1,96 @@
+name: Build Windows
+run-name: Build Windows ${{ github.ref_name }}
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      bench:
+        description: Also build the test zip (bench hooks on, portable layout); kept 3 days
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      config:
+        description: Build configuration
+        type: string
+        default: RelWithDebInfo
+    outputs:
+      artifact:
+        description: Name of the artifact that holds the product zip
+        value: ${{ jobs.build.outputs.artifact }}
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_call' }}
+jobs:
+  build:
+    name: Windows x64
+    runs-on: windows-2022
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      CONFIG: ${{ inputs.config || 'RelWithDebInfo' }}
+    outputs:
+      artifact: ${{ steps.setup.outputs.artifact }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read name and version
+        id: setup
+        run: |
+          $BuildSpec = Get-Content -Path buildspec.json -Raw | ConvertFrom-Json
+          "name=$($BuildSpec.name)" >> $env:GITHUB_OUTPUT
+          "version=$($BuildSpec.version)" >> $env:GITHUB_OUTPUT
+          "artifact=$($BuildSpec.name)-$($BuildSpec.version)-windows-x64" >> $env:GITHUB_OUTPUT
+
+      - name: Build plugin
+        uses: ./.github/actions/build-plugin
+        with:
+          target: x64
+          config: ${{ env.CONFIG }}
+
+      - name: Package plugin
+        uses: ./.github/actions/package-plugin
+        with:
+          target: x64
+          config: ${{ env.CONFIG }}
+
+      - name: Upload product zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.setup.outputs.artifact }}
+          path: release/${{ steps.setup.outputs.artifact }}.zip
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Build test zip
+        if: ${{ inputs.bench == true }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          cmake --preset windows-ci-x64 -B build_bench -DJBM_BENCH_HOOKS=ON -DJBM_BUILD_TESTS=OFF
+          if ( $LASTEXITCODE ) { exit 1 }
+          cmake --build build_bench --config ${{ env.CONFIG }} --parallel
+          if ( $LASTEXITCODE ) { exit 1 }
+          cmake --install build_bench --prefix release-bench/install --config ${{ env.CONFIG }}
+          if ( $LASTEXITCODE ) { exit 1 }
+
+          # the portable layout: obs-plugins\64bit and data\obs-plugins\<name> next to an OBS folder
+          $Name = '${{ steps.setup.outputs.name }}'
+          $Layout = 'release-bench/layout'
+          New-Item -ItemType Directory -Force "$Layout/obs-plugins/64bit", "$Layout/data/obs-plugins/$Name" | Out-Null
+          Copy-Item "release-bench/install/$Name/bin/64bit/*" "$Layout/obs-plugins/64bit"
+          Copy-Item -Recurse "release-bench/install/$Name/data/*" "$Layout/data/obs-plugins/$Name"
+          Compress-Archive -Force -Path "$Layout/*" -DestinationPath "release-bench/${{ steps.setup.outputs.artifact }}-bench.zip"
+
+      - name: Upload test zip
+        if: ${{ inputs.bench == true }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.setup.outputs.artifact }}-bench
+          path: release-bench/${{ steps.setup.outputs.artifact }}-bench.zip
+          retention-days: 3
+          if-no-files-found: error

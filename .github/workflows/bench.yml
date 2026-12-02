@@ -1,0 +1,140 @@
+name: Bench
+run-name: Bench ${{ github.ref_name }}
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: Build Linux binaries, scan for test interface
+    runs-on: ubuntu-24.04
+    outputs:
+      asan: ${{ steps.asan.outputs.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Build with the bench hooks
+        run: BENCH_BUILD_ONLY=1 tests/bench/run.sh 31
+
+      - name: Upload bench binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-plugin
+          path: tests/bench/out/plugin
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Build without the bench hooks
+        run: JBM_BENCH_HOOKS=OFF BENCH_BUILD_ONLY=1 tests/bench/run.sh 31
+
+      - name: Scan the binary without hooks
+        run: tools/scan_hooks.sh tests/bench/out/plugin/jeetbot/bin/64bit/jeetbot.so
+
+      - name: Build with AddressSanitizer
+        run: JBM_SANITIZE=ON BENCH_BUILD_ONLY=1 tests/bench/run.sh 31
+
+      - name: Upload AddressSanitizer binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-plugin-asan
+          path: tests/bench/out/plugin
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Decide whether the AddressSanitizer job runs
+        id: asan
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          paths=(src/obs tests/bench/run.sh tests/bench/entry.sh .github/workflows/bench.yml)
+          run=true
+          case "$EVENT" in
+            pull_request) base="origin/$BASE_REF" ;;
+            push) base="$BEFORE" ;;
+            *) base="" ;;
+          esac
+          if [ -n "$base" ] && git cat-file -e "$base^{commit}" 2> /dev/null; then
+            if [ -z "$(git diff --name-only "$base" HEAD -- "${paths[@]}")" ]; then run=false; fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  bench:
+    name: bench-${{ matrix.series }}
+    needs: build
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        series: [31, 32, 33]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bench-plugin
+          path: tests/bench/out/plugin
+
+      - name: Run the bench tests
+        run: |
+          chmod +x tests/bench/out/plugin/jeetbot/bin/64bit/jeetbot.so
+          BENCH_PREBUILT=1 tests/bench/run.sh ${{ matrix.series }}
+
+      - name: Upload logs and screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-${{ matrix.series }}-out
+          path: tests/bench/out/${{ matrix.series }}
+          retention-days: 7
+          if-no-files-found: ignore
+
+  bench-asan:
+    name: bench-asan-${{ matrix.series }}
+    needs: build
+    if: needs.build.outputs.asan == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        series: [31, 32]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: bench-plugin-asan
+          path: tests/bench/out/plugin
+
+      - name: Run the lifecycle tests under AddressSanitizer
+        run: |
+          chmod +x tests/bench/out/plugin/jeetbot/bin/64bit/jeetbot.so
+          BENCH_PREBUILT=1 JBM_SANITIZE=ON tests/bench/run.sh ${{ matrix.series }} \
+            -k "remove_while_playing_x20 or collection_switch_x10 or clean_exit or teardown_races"
+
+      - name: Fail on an AddressSanitizer report
+        run: |
+          if ls tests/bench/out/${{ matrix.series }}/asan.* > /dev/null 2>&1; then
+            head -n 60 tests/bench/out/${{ matrix.series }}/asan.*
+            exit 1
+          fi
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-asan-${{ matrix.series }}-out
+          path: tests/bench/out/${{ matrix.series }}
+          retention-days: 7
+          if-no-files-found: ignore

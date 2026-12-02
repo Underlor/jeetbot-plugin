@@ -7,6 +7,7 @@
 #   kill                    SIGKILL
 # State: /tmp/obs.log (log of the current start, earlier ones are /tmp/obs.log.<n>), /tmp/obs.exit (exit status of the
 # last start, removed while OBS runs).
+# BENCH_OBS_LD_PRELOAD, when set, is preloaded into OBS only (the AddressSanitizer runtime of the sanitizer job).
 set -u
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 CONFIG="$HOME/.config/obs-studio"; mkdir -p "$CONFIG"
@@ -48,7 +49,7 @@ start_obs() {
   fi
   [ -e /tmp/obs.log ] && mv /tmp/obs.log "/tmp/obs.log.$((GEN - 1))"
   (
-    env "$@" obs --disable-shutdown-check --disable-missing-files-check --multi --minimize-to-tray \
+    env ${BENCH_OBS_LD_PRELOAD:+LD_PRELOAD=$BENCH_OBS_LD_PRELOAD} "$@" obs --disable-shutdown-check --disable-missing-files-check --multi --minimize-to-tray \
       --websocket_port 4455 --websocket_password "${OBS_WS_PASSWORD:-bench}" > /tmp/obs.log 2>&1
     echo $? > /tmp/obs.exit
   ) &

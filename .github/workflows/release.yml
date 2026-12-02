@@ -1,0 +1,42 @@
+name: Release
+run-name: Release ${{ github.ref_name }}
+on:
+  push:
+    tags: ['[0-9]+.[0-9]+.[0-9]+*']
+permissions:
+  contents: read
+jobs:
+  build:
+    name: Build Windows
+    uses: ./.github/workflows/build-windows.yml
+    with:
+      config: Release
+
+  release:
+    name: Draft release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build.outputs.artifact }}
+          path: dist
+
+      - name: Scan the product for the test interface
+        run: |
+          mkdir unpacked
+          for z in dist/*.zip; do unzip -q "$z" -d "unpacked/$(basename "$z" .zip)"; done
+          find unpacked -name '*.dll' -print0 | xargs -0 tools/scan_hooks.sh
+
+      - name: Checksums
+        run: cd dist && sha256sum -- *.zip > SHA256SUMS && cat SHA256SUMS
+
+      - name: Create the draft pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" dist/* --draft --prerelease --title "$TAG" --generate-notes

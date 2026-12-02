@@ -1,0 +1,39 @@
+name: Check
+run-name: Check ${{ github.ref_name }}
+on:
+  push:
+    branches: ['**']
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    name: Format, rules, unit tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install formatters
+        run: pip install clang-format==19.1.1 gersemi==0.29.2
+
+      - name: clang-format (src, tests/unit)
+        run: git ls-files -z -- src tests/unit | grep -zE '\.(c|cpp|h|hpp)$' | xargs -0 clang-format --dry-run --Werror
+
+      - name: gersemi
+        run: gersemi --check CMakeLists.txt src tests
+
+      - name: Repository rules
+        run: tools/check_rules.sh
+
+      - name: Unit tests
+        run: |
+          cmake -S tests/unit -B build-unit
+          cmake --build build-unit
+          ctest --test-dir build-unit --output-on-failure
