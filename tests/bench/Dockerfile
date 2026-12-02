@@ -9,13 +9,16 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates curl xvfb xauth xdotool dbus-x11 fonts-dejavu-core fonts-noto-color-emoji \
     libgl1-mesa-dri libglx-mesa0 libegl1 libgbm1 mesa-vulkan-drivers \
-    pulseaudio pulseaudio-utils ffmpeg sox procps gdb \
+    pulseaudio pulseaudio-utils ffmpeg sox procps gdb libcap2-bin \
     python3 python3-pip python3-numpy python3-pytest \
  && pip3 install --break-system-packages obsws-python==1.8.1 \
  && curl -fsSL -o /tmp/obs.deb "$OBS_DEB_URL" \
  && echo "$OBS_DEB_SHA256  /tmp/obs.deb" | sha256sum -c - \
  && apt-get install -y --no-install-recommends /tmp/obs.deb \
- && rm -rf /var/lib/apt/lists/* /tmp/obs.deb
+ && rm -rf /var/lib/apt/lists/* /tmp/obs.deb \
+ # gdb attaches as the non-root user obs: where kernel.yama.ptrace_scope is 1 (hosted runners) that takes the capability
+ # in the file, on top of `--cap-add SYS_PTRACE` in run.sh
+ && setcap cap_sys_ptrace+eip "$(readlink -f /usr/bin/gdb)"
 # ubuntu:26.04 ships a default user "ubuntu" that may own uid 1000; create obs with whatever uid is free
 RUN useradd -m -s /bin/bash -G audio obs
 COPY assets /opt/bench-assets
