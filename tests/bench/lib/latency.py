@@ -12,6 +12,7 @@ IGNORE_CONFLICT = {"JEETBOT_BENCH_IGNORE_CONFLICT": "1"}
 CLICKS = "clicks"
 CAPTURE = "cap"
 OWN_DB = -10.0
+AUDIO_TICK_MS = 21.4  # 1024 samples at 48 kHz
 TRACK1 = {str(i): i == 1 for i in range(1, 7)}
 TRACK2 = {str(i): i == 2 for i in range(1, 7)}
 MONITOR = "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT"
@@ -89,6 +90,22 @@ def record_clicks(bench, seconds, stream, every=0.5):
 def delays(rows):
     """L in ms of every click after the first 5 s of the recording."""
     return [r[2] for r in rows if r[1] > 5.0]
+
+
+def valid_delays(rows, seconds, mode, own_db=OWN_DB):
+    """delays(rows) after checking that the recording measured what it should; an invalid run fails here by name, so it
+    is never averaged in. L is the capture's click time minus the source's, each on its own timeline, so it carries a
+    constant offset that the start phase sets (in stock too, and within one run it does not move): it can read a little
+    below zero, never by more than one audio tick. A pairing slip is a whole second, a capture of something else shows in
+    the level of its clicks, and a recording that lost clicks is short of pairs."""
+    ls = delays(rows)
+    assert len(ls) >= 0.8 * (seconds - 5), f"invalid measurement: {len(ls)} paired clicks in {seconds} s"
+    med = statistics.median(ls)
+    assert med >= -AUDIO_TICK_MS, f"invalid measurement: median delay {med:.1f} ms is more than one audio tick below zero"
+    ratio = statistics.median(db(r[4] / r[3]) for r in rows)
+    want = own_db if mode == "own" else 0.0
+    assert abs(ratio - want) <= 1.0, f"invalid measurement: track 2 clicks are {ratio:.1f} dB from track 1, want {want}"
+    return ls
 
 
 def p95(values):

@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from lib.latency import (CLICKS, OWN_DB, delays, p95, record_clicks, restart_fn, start_run, stream_name,
+from lib.latency import (CLICKS, OWN_DB, p95, record_clicks, restart_fn, start_run, stream_name, valid_delays,
                          wait_click_level)
 from lib.obsbench import (TOL, ensure_not_latched, freeze_obs, freeze_pulse, log_count, monitor_buffer_ms,
                           resync_until_clean)
@@ -41,8 +41,7 @@ def test_latency_vs_stock(bench):
     for mode in ("stock", "own", "stock", "own", "stock", "own"):
         restarts = start_clean(bench, mode)
         rows, bufs = record_clicks(bench, 125, stream_name(mode))
-        ls = delays(rows)
-        assert len(ls) > 90, f"{mode}: only {len(ls)} paired clicks"
+        ls = valid_delays(rows, 125, mode)
         med, spread = statistics.median(ls), p95(ls) - statistics.median(ls)
         buf = statistics.median(bufs)
         report(mode, median_ms=float(med), p95_minus_median_ms=float(spread), buffer_ms=float(buf), restarts=restarts)
@@ -62,7 +61,7 @@ def test_resync_restores_delay(bench):
     restarts = start_clean(bench, "own")
     wait_click_level(bench, OWN_DB)
     rows, _ = record_clicks(bench, 26, stream_name("own"))
-    l0 = statistics.median(delays(rows))
+    l0 = statistics.median(valid_delays(rows, 26, "own"))
     for _ in range(5):
         bench.resync()
         bench.wait_state(CLICKS, "own")
@@ -73,7 +72,7 @@ def test_resync_restores_delay(bench):
         cleaned = resync_until_clean(bench, stream_name("own"), max=3)
         wait_click_level(bench, OWN_DB)
     rows, bufs = record_clicks(bench, 26, stream_name("own"))
-    l1 = statistics.median(delays(rows))
+    l1 = statistics.median(valid_delays(rows, 26, "own"))
     report("resync", before_ms=float(l0), after_ms=float(l1), buffer_ms=float(statistics.median(bufs)),
            start_restarts=restarts, extra_resyncs=cleaned)
     assert abs(l1 - l0) <= TWO_TICKS_MS, f"delay {l0:.1f} ms before the resyncs, {l1:.1f} ms after"
