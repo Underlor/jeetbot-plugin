@@ -20,6 +20,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <plugin-support.h>
 
 #include "core/version.hpp"
+#include "obs/mon_api.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -30,6 +31,7 @@ bool obs_module_load(void)
 		obs_log(LOG_ERROR, "OBS %s is too old, 31.1.0 or newer is needed", obs_get_version_string());
 		return false;
 	}
+	mon_api_init();
 	obs_log(LOG_INFO, "loaded %s", PLUGIN_VERSION);
 	return true;
 }
