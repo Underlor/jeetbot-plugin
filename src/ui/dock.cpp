@@ -385,9 +385,9 @@ void dock_create(Controller &controller)
 
 void dock_destroy()
 {
-	obs_frontend_remove_event_callback(on_frontend_event, nullptr);
-	if (!g_dock)
+	if (!g_dock) // OBS's window is gone, and with it the frontend callbacks
 		return;
+	obs_frontend_remove_event_callback(on_frontend_event, nullptr);
 	g_dock->detach();
 	obs_frontend_remove_dock(kDockId); // OBS deletes the widget; null already when OBS's window is gone
 }

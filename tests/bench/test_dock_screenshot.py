@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from lib.obsbench import ASSETS, CONFIG, SEED, wait_until
+from lib.obsbench import ASSETS, CONFIG, wait_until
 
 SHOTS = "/tmp/shots"
 LANGS = ["en-US", "ru-RU"]
@@ -51,7 +51,7 @@ def dock_geometry():
 def shot(bench, name, lang):
     """PNG of the dock window alone."""
     wait_until(dock_window, ceiling=20, what="the dock window")
-    xdo("windowsize", dock_window()[0], "360", "520")  # no window manager here: the window is ours to size
+    xdo("windowsize", dock_window()[0], "360", "760")  # no window manager here: the window is ours to size
     time.sleep(1.5)  # the redraw is posted to the UI thread
     wait_until(dock_geometry, ceiling=20, what="the dock window")
     x, y, w, h = dock_geometry()
@@ -61,55 +61,64 @@ def shot(bench, name, lang):
     return path
 
 
-def have_bench_interface(bench):
-    try:
-        bench.state()
-        return True
-    except Exception:  # noqa: BLE001 - the vendor is not registered: a build without the test interface
-        return False
-
-
-def add_capture(bench, name="Desktop Audio"):
-    """Output capture of the monitoring device: the default OBS setup, which is a conflict."""
-    bench.ws.create_input("bench", name, "pulse_output_capture", {"device_id": "mon.monitor"}, True)
+def add_capture(bench, name, device):
+    """Unmuted output capture of `device` (the monitoring device itself is the default OBS setup: a conflict)."""
+    bench.ws.create_input("bench", name, "pulse_output_capture", {"device_id": device}, True)
     bench.ws.set_input_mute(name, False)
 
 
-@pytest.mark.parametrize("lang", LANGS)
-def test_dock_screenshot(bench, lang):
-    bench.stop_obs()  # OBS writes global.ini on exit: the language is set while it is not running
-    set_language(lang)
-    bench.restart_obs()
-    ws = bench.ws
-    interface = have_bench_interface(bench)
+def set_source(bench, source, **fields):
+    r = bench.bench_req("monitor_set_source", dict(source=source, **fields))
+    assert r["ok"], r
 
-    bench.add_media("Music")
-    bench.add_media("Intro")
-    bench.add_media("Alerts")
+
+def build_sources(bench):
+    """Stock, Off, own, own muted, monitor only (31 and 32), the Audio Monitor hint where the filter exists, and two
+    browser sources without "Control audio via OBS"."""
+    ws = bench.ws
+    for name in ("Music", "Intro", "Voice", "Alerts", "Solo"):
+        bench.add_media(name)
     ws.set_input_audio_monitor_type("Music", "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
     ws.set_input_volume("Music", vol_db=-6.0)
+    if os.environ.get("BENCH_OBS_SERIES") in ("31", "32"):
+        ws.set_input_audio_monitor_type("Solo", "OBS_MONITORING_TYPE_MONITOR_ONLY")
     for name in ("Chat", "Subscription alerts"):
         ws.create_input("bench", name, "browser_source",
                         {"is_local_file": True, "local_file": f"{ASSETS}/browser.html", "reroute_audio": False,
                          "width": 320, "height": 240}, True)
-    time.sleep(3)
-    shot(bench, "stock-off-needs", lang)
+    wait_until(lambda: bench.source_state("Chat") == "needs_setup", what="Chat needs setup")
+    set_source(bench, "Voice", state="own", db=-18.0)
+    set_source(bench, "Alerts", state="own", db=-30.0)
+    set_source(bench, "Alerts", muted=True)
+    try:  # the filter of Audio Monitor, when that plugin is installed in the image
+        ws.create_source_filter("Music", "am", "audio_monitor", {})
+    except Exception:  # noqa: BLE001 - no such filter kind here: the hint is not shot
+        pass
 
-    add_capture(bench)
-    time.sleep(4)  # the conflict is found by a trigger at once; the tick is the backstop
+
+@pytest.mark.parametrize("lang,full", [("ru-RU", True), ("en-US", False)])
+def test_dock_screenshot(bench, lang, full):
+    bench.stop_obs()  # OBS writes global.ini on exit: the language is set while it is not running
+    set_language(lang)
+    bench.restart_obs()
+    ws = bench.ws
+    build_sources(bench)
+    time.sleep(3)
+    if full:
+        shot(bench, "states-warning", lang)  # no capture is live: the summary line warns (R53)
+        add_capture(bench, "Other output", "mon2.monitor")  # a live capture of another device
+        time.sleep(3)
+        shot(bench, "states-plain", lang)
+    add_capture(bench, "Desktop Audio", "mon.monitor")
+    wait_until(lambda: bench.state()["conflict"]["active"], what="the conflict")
+    time.sleep(3)
     shot(bench, "banner", lang)
-
-    if interface:
-        bench.bench_req("monitor_set_source", {"source": "Intro", "state": "own", "db": -18.0})
-        bench.bench_req("monitor_set_source", {"source": "Alerts", "state": "own", "db": -30.0, "muted": True})
-        time.sleep(2)
-        shot(bench, "banner-own-blocked", lang)
-    ws.set_input_mute("Desktop Audio", True)  # no live capture: the conflict ends, the summary line warns
-    time.sleep(3)
-    shot(bench, "own-and-warning", lang)
-
-    click_summary()
-    shot(bench, "needs-expanded", lang)
+    if full:
+        click_summary()
+        shot(bench, "banner-needs-expanded", lang)
+        ws.set_input_mute("Desktop Audio", True)  # the conflict ends: own rows play again
+        time.sleep(3)
+        shot(bench, "after-conflict", lang)
 
 
 def click_summary():
