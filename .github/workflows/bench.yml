@@ -123,12 +123,8 @@ jobs:
           BENCH_PREBUILT=1 JBM_SANITIZE=ON tests/bench/run.sh ${{ matrix.series }} \
             -k "remove_while_playing_x20 or collection_switch_x10 or clean_exit or teardown_races"
 
-      - name: Fail on an AddressSanitizer report
-        run: |
-          if ls tests/bench/out/${{ matrix.series }}/asan.* > /dev/null 2>&1; then
-            head -n 60 tests/bench/out/${{ matrix.series }}/asan.*
-            exit 1
-          fi
+      - name: Fail on an AddressSanitizer report that touches the plugin
+        run: tools/scan_asan.sh tests/bench/out/${{ matrix.series }}/asan.*
 
       - name: Upload logs
         if: always()

@@ -48,11 +48,12 @@ build_image "$SEL"
 IMAGE="jeetbot-bench:$OBS_VERSION"; RUN_ENV=()
 if [ -n "${JBM_SANITIZE:-}" ]; then
   # the ASan runtime (gcc-13 builds against libasan8) goes into a derived image, and is preloaded into OBS only.
-  # LeakSanitizer stays off: OBS leaks by itself, and leaks are covered by the baseline comparison of the fixture.
+  # LeakSanitizer stays off: OBS leaks by itself, and leaks are covered by the baseline comparison of the fixture. The run
+  # goes on past a report (OBS has bugs of its own); tools/scan_asan.sh tells the plugin's reports from the rest.
   printf 'FROM jeetbot-bench:%s\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends libasan8 && rm -rf /var/lib/apt/lists/*\nUSER obs\n' \
     "$OBS_VERSION" | docker build -q -t "jeetbot-bench-asan:$OBS_VERSION" - > /dev/null
   IMAGE="jeetbot-bench-asan:$OBS_VERSION"
-  RUN_ENV=(-e BENCH_OBS_LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libasan.so.8 -e ASAN_OPTIONS=detect_leaks=0:log_path=/tmp/asan)
+  RUN_ENV=(-e BENCH_OBS_LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libasan.so.8 -e ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:fast_unwind_on_malloc=0:fast_unwind_on_fatal=0:log_path=/tmp/asan)
 fi
 
 NAME="$PREFIX-$SEL-$$"

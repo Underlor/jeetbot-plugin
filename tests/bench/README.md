@@ -15,6 +15,8 @@ Without `--local` it runs `-m "not local"`, which is the CI set; with `--local` 
 `BENCH_PREFIX` (container name prefix, default `jbb`), `JBM_BENCH_HOOKS` (`ON` by default; `OFF` builds the plugin
 without the test interface, which only the tests that need no vendor request can use), `JBM_SANITIZE`.
 
+With `JBM_SANITIZE=ON` the run continues past AddressSanitizer reports of OBS itself; `tools/scan_asan.sh` fails the job only for a report with a `jeetbot` frame in any of its stacks and prints the others as warnings.
+
 Run at most 6 containers at once. A latency test compares delays of tens of milliseconds, so the `local` tests want a
 host with nothing else running.
 
