@@ -1,0 +1,11 @@
+# Build image for the plugin: the 31.1.2 bench image plus a toolchain. The OBS .deb ships its headers under
+# /usr/local/include/obs and the CMake packages of libobs, obs-frontend-api and obs-websocket-api under
+# /usr/local/lib/x86_64-linux-gnu/cmake, so the plugin is configured with -DCMAKE_PREFIX_PATH=/usr/local.
+# The binary built here is mounted into every bench image (build-plugin.sh).
+FROM jeetbot-bench:31.1.2
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    build-essential cmake ninja-build qt6-base-dev libxkbcommon-dev libvulkan-dev libsimde-dev \
+    clang-format git \
+ && rm -rf /var/lib/apt/lists/*
+USER obs
