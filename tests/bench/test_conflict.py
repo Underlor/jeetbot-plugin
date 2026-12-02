@@ -29,16 +29,7 @@ def own_source(bench, name="media", db=OWN_DB):
     """Looped sine in OWN at `db`; the state is `own`, or `own_blocked` while the conflict lasts."""
     bench.add_media(name)
     bench.wait_state(name, "off")
-    set_own(bench, name, db)
-
-
-def set_own(bench, name="media", db=OWN_DB):
-    r = bench.bench_req("monitor_set_source", {"source": name, "state": "own", "db": db})
-    assert r == {"ok": True}, r
-
-
-def source_names(bench):
-    return [s["name"] for s in bench.state()["sources"]]
+    assert bench.set_own(name, db) == {"ok": True}
 
 
 def conflict(bench):
@@ -63,28 +54,27 @@ def measure_tracks(bench, seconds=4, sink="mon", tracks=(0,)):
         bench.warm = False
         measure_tracks(bench, 2, sink, tracks)
     with monitor_sink(sink):
-        mon, path = bench._record(seconds + 1.5)
+        mon, path = bench.record(seconds + 1.5)
     recs = [rms_db(decode_rec(path, t)[int(SR * 1.5):int(SR * (1.5 + seconds))]) for t in tracks]
     os.remove(path)
     return rms_db(mon[SR:SR * (1 + seconds)]), recs
 
 
-def assert_playing(bench, db=OWN_DB, sink="mon", tries=3):
-    """OWN plays: the monitor is at reference + `db`, the recording at the fader level (R2). A twin that starts
-    forwarding reads 0.1-0.5 dB low for a while, as a re-activated source does: the level is polled, and it is the last
-    reading that counts."""
-    for _ in range(tries):
-        bench.warm = True
-        mon, (rec,) = measure_tracks(bench, sink=sink)
-        if abs(mon - (REF_DB + db)) <= TOL:
-            break
+def assert_playing(bench, db=OWN_DB, sink="mon"):
+    """OWN plays: the monitor is at reference + `db` once the twin has settled, the recording at the fader level (R2)."""
+    with monitor_sink(sink):
+        bench.wait_monitor(REF_DB + db)
+    bench.warm = False
+    mon, (rec,) = measure_tracks(bench, sink=sink)
     assert abs(mon - (REF_DB + db)) <= TOL, f"monitor {mon:.2f} dB, expected {REF_DB + db:.2f}"
     assert abs(rec - REF_DB) <= TOL, f"recording {rec:.2f} dB, expected {REF_DB:.2f}"
 
 
 def assert_blocked(bench, sink="mon"):
     """The twin is silent and the stream gets the source as before."""
-    bench.warm = True  # what the twin had buffered when it was blocked is not what the test looks at
+    with monitor_sink(sink):
+        bench.wait_silent()
+    bench.warm = False
     mon, (rec,) = measure_tracks(bench, sink=sink)
     assert mon < SILENT, f"monitor {mon:.2f} dB while blocked"
     assert abs(rec - REF_DB) <= TOL, f"recording {rec:.2f} dB, expected {REF_DB:.2f}"
@@ -131,13 +121,13 @@ def test_conflict_explicit_ids(bench, slow_tick):
 
     add_capture(bench, "feedback", "mon.monitor")  # the sink name and its .monitor source are one device
     bench.wait_state("media", "own_blocked")
-    assert "feedback" not in source_names(bench)
+    assert bench.row("feedback") is None
     assert_blocked(bench)
     bench.ws.remove_input("feedback")
     bench.wait_state("media", "own")
 
     add_capture(bench, "other", "mon2.monitor")
-    wait_until(lambda: "other" in source_names(bench), what="the capture of the other device listed")
+    wait_until(lambda: bench.row("other"), what="the capture of the other device listed")
     assert bench.source_state("media") == "own"
     assert conflict(bench)["active"] is False
     assert_playing(bench)
@@ -220,7 +210,6 @@ def test_conflict_capture_activates(bench, slow_tick):
 
     bench.ws.set_current_program_scene("B")
     bench.wait_state("media", "own_blocked")
-    bench.warm = True  # the scene change is a re-activation, and the fade is still running
     assert_blocked(bench)
 
     bench.ws.set_current_program_scene("bench")
@@ -264,7 +253,7 @@ def test_monitoring_device_change(bench):
     own_source(bench)
     add_capture(bench, "feedback", "mon.monitor")
     bench.wait_state("media", "own_blocked")
-    assert "feedback" not in source_names(bench)
+    assert bench.row("feedback") is None
 
     assert bench.set_monitoring_device("Monitor2", "mon2") == {"ok": True}
     bench.wait_state("media", "own")
@@ -272,7 +261,7 @@ def test_monitoring_device_change(bench):
     assert_playing(bench, sink="mon2")
     mon, _ = measure_tracks(bench, sink="mon")
     assert mon < SILENT, f"the old device still gets {mon:.2f} dB"
-    wait_until(lambda: "feedback" in source_names(bench), what="the capture listed")
+    wait_until(lambda: bench.row("feedback"), what="the capture listed")
 
 
 def test_unrouted_unheard(bench):
@@ -305,7 +294,7 @@ def test_arm_during_conflict(bench, slow_tick):
     add_capture(bench, "feedback", "default")
     wait_until(lambda: conflict(bench)["active"], what="the conflict")
 
-    set_own(bench)
+    assert bench.set_own("media", OWN_DB) == {"ok": True}
     assert bench.source_state("media") == "own_blocked"
     assert_blocked(bench)
 

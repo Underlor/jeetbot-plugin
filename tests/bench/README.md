@@ -76,3 +76,4 @@ kills it and fails with the name of that file.
 - The first level measurement after an OBS start or a source re-activation is a warm-up; `Bench.measure` throws it away.
 - Tests that look at delay go through `ensure_not_latched` / `resync_until_clean`, never assume one start or one resync is clean.
 - Tests that need the plugin's test interface (`bench_req`, vendor `jeetbot_bench`) need the bench hooks build.
+- `test_conflict.py`: the conflict with an output capture of the monitoring device (R14, R25, R31-R33, R48, R53); the level, the block and the leak are measured on `mon`, `mon2` and recording tracks 1 and 2.
