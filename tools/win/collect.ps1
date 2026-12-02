@@ -79,9 +79,12 @@ if (-not $rec) {
   Write-Host "recording: $($rec.FullName)"
   $script = Join-Path $PSScriptRoot '..\analyze_tracks.py'
   $base = Join-Path $Out $rec.BaseName
-  $args = @($script, $rec.FullName, '--csv', "$base.csv", '--json', "$base.json")
-  if ($Stalls) { $args += @('--stalls', ($Stalls -join ',')) }
-  & $Python @args 2>&1 | Tee-Object -FilePath "$base.txt"
+  $pyArgs = @($script, $rec.FullName, '--csv', "$base.csv", '--json', "$base.json")
+  if ($Stalls) { $pyArgs += @('--stalls', ($Stalls -join ',')) }
+  $prevErrorActionPreference = $ErrorActionPreference
+  $ErrorActionPreference = 'Continue'
+  & $Python @pyArgs 2>&1 | ForEach-Object { "$_" } | Tee-Object -FilePath "$base.txt"
+  $ErrorActionPreference = $prevErrorActionPreference
   if ($LASTEXITCODE) { Write-Host 'FAIL: analyze_tracks.py failed'; $failed = $true }
 }
 
