@@ -353,6 +353,11 @@ class Bench:
         os.remove(raw)
         return mon, path
 
+    def record(self, seconds):
+        """Records `seconds` of the profile's output while the monitoring sink is read; -> (monitor samples, mkv path)
+        for a test that looks at several tracks. The caller removes the file."""
+        return self._record(seconds)
+
     def stop_record(self):
         path = self.ws.stop_record().output_path
         wait_until(lambda: subprocess.run(["ffprobe", "-v", "error", path], capture_output=True).returncode == 0,
