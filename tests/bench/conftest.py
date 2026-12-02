@@ -1,0 +1,53 @@
+import os
+
+import pytest
+
+from lib import obsbench
+from lib.obsbench import Bench, leak_count, log
+
+SHOTS = "/tmp/shots"
+
+
+@pytest.fixture(scope="session")
+def bench():
+    """The bench of this container. The leak count of a run without the plugin is taken first."""
+    b = Bench()
+    b.baseline_leaks()
+    os.makedirs(SHOTS, exist_ok=True)
+    yield b
+    if obsbench.obs_running():
+        b.stop_obs()
+
+
+@pytest.fixture(autouse=True)
+def obs(bench):
+    """OBS on the pristine seeded collection for each test. After the test OBS is quit with SIGINT and the log is
+    checked: the asserts every test shares."""
+    bench.reset_config()
+    bench.ensure_obs()
+    yield bench
+    exit_code = bench.stop_obs() if obsbench.obs_running() else None
+    check_log(bench, exit_code)
+
+
+def check_log(bench, exit_code):
+    text = log()
+    assert "Not all sources were cleared" not in text
+    created = text.count("twin created")
+    released = text.count("twin released")
+    assert created == released, f"twin created {created} times, released {released} times"
+    for ln in text.splitlines():
+        if "(Jeetbot)" in ln and ("milliseconds of audio buffering" in ln or "Max audio buffering reached" in ln):
+            raise AssertionError(f"audio buffering caused by a twin: {ln}")
+        assert not ln.startswith("error: [jeetbot]"), ln
+    if not bench.killed:
+        assert exit_code == 0, f"OBS exit code {exit_code} after SIGINT"
+        assert leak_count(text) == bench.baseline_leaks(), "memory leaks differ from the run without the plugin"
+
+
+@pytest.fixture
+def slow_tick(bench):
+    """The reconcile tick stretched to 10 minutes: whatever happens in the test was done by a trigger, not by the tick."""
+    bench.set_tick(600_000)
+    yield
+    bench.set_tick(2000)

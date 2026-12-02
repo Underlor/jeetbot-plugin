@@ -1,0 +1,357 @@
+"""Helpers of the bench: control of the OBS in the container, obs-websocket and bench-interface requests, level
+measurement, delay helpers. Runs inside the container, as user obs."""
+import array
+import json
+import math
+import os
+import re
+import shutil
+import subprocess
+import time
+
+import obsws_python as obsws
+
+from . import tracks
+
+PASSWORD = os.environ.get("OBS_WS_PASSWORD", "bench")
+CONFIG = os.path.expanduser("~/.config/obs-studio")
+ASSETS = "/opt/bench-assets"
+OBS_LOG = "/tmp/obs.log"
+OBS_EXIT = "/tmp/obs.exit"
+CTL = "/tmp/obsctl"
+SEED = "/tmp/bench-seed.json"
+MONITOR_SINK = "mon"
+SR = 48000
+REF_DB = -15.01  # monitor and recording level of the sine at fader 0 dB with stock monitoring
+TOL = 0.3
+LEAKS_RE = re.compile(r"Number of memory leaks: (\d+)")
+
+
+def db(x):
+    return 20 * math.log10(x) if x > 1e-9 else -200.0
+
+
+def rms_db(samples):
+    if len(samples) == 0:
+        return -200.0
+    return db(math.sqrt(sum(s * s for s in samples) / len(samples)))
+
+
+def wait_until(fn, ceiling=30, interval=0.25, what="condition"):
+    """Polls fn() until it returns something truthy and returns that. The ceiling only ends a test in which the thing
+    never happens; it is not a time limit the product has to meet."""
+    end = time.monotonic() + ceiling
+    while True:
+        v = fn()
+        if v:
+            return v
+        if time.monotonic() > end:
+            raise AssertionError(f"{what} did not happen within {ceiling} s")
+        time.sleep(interval)
+
+
+def obs_running():
+    return subprocess.run(["pgrep", "-x", "obs"], capture_output=True).returncode == 0
+
+
+def ctl(line):
+    with open(CTL, "w") as f:
+        f.write(line + "\n")
+
+
+def pkill(sig, name):
+    subprocess.run(["pkill", f"-{sig}", "-x", name], capture_output=True)
+
+
+def read_raw_s16(path):
+    a = array.array("h")
+    with open(path, "rb") as f:
+        a.frombytes(f.read())
+    return [s / 32768 for s in a[0::2]]  # left channel
+
+
+def decode_rec(path, stream=0):
+    out = subprocess.run(["ffmpeg", "-v", "error", "-i", path, "-map", f"0:a:{stream}", "-ac", "2", "-ar", str(SR),
+                          "-f", "f32le", "-"], capture_output=True, check=True).stdout
+    a = array.array("f")
+    a.frombytes(out)
+    return list(a[0::2])
+
+
+def sink_inputs():
+    """pactl list sink-inputs as [{id, name, buf_ms, sink_ms, corked}]."""
+    out = subprocess.run(["pactl", "list", "sink-inputs"], capture_output=True, text=True, timeout=10).stdout
+    res = []
+    for blk in out.split("Sink Input #")[1:]:
+        d = {"id": int(blk.split("\n", 1)[0])}
+        for key, rx in (("buf_ms", r"Buffer Latency: (\d+) usec"), ("sink_ms", r"Sink Latency: (\d+) usec")):
+            m = re.search(rx, blk)
+            d[key] = int(m.group(1)) / 1000 if m else None
+        m = re.search(r'media.name = "([^"]*)"', blk)
+        d["name"] = m.group(1) if m else None
+        m = re.search(r"Corked: (\w+)", blk)
+        d["corked"] = m.group(1) == "yes" if m else None
+        res.append(d)
+    return res
+
+
+def monitor_buffer_ms(stream_name):
+    """Buffer latency of the sink-input whose media.name is stream_name (a twin's is "<source> (Jeetbot)", stock
+    monitoring's is the source name); None while there is no such stream."""
+    for s in sink_inputs():
+        if s["name"] == stream_name:
+            return s["buf_ms"]
+    return None
+
+
+def freeze_obs(ms):
+    pkill("STOP", "obs")
+    time.sleep(ms / 1000)
+    pkill("CONT", "obs")
+
+
+def freeze_pulse(ms):
+    pkill("STOP", "pulseaudio")
+    time.sleep(ms / 1000)
+    pkill("CONT", "pulseaudio")
+
+
+def log():
+    try:
+        with open(OBS_LOG, errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def log_lines(pattern):
+    rx = re.compile(pattern)
+    return [ln for ln in log().splitlines() if rx.search(ln)]
+
+
+def screenshot(path):
+    """PNG of the whole X display (the dock is not a source, so obs-websocket cannot capture it)."""
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "x11grab", "-i", os.environ.get("DISPLAY", ":99"),
+                    "-frames:v", "1", path], check=True)
+
+
+def leak_count(text):
+    m = LEAKS_RE.search(text)
+    return int(m.group(1)) if m else None
+
+
+class Bench:
+    """One per container. `ws` is the obs-websocket request client of the current OBS start."""
+
+    def __init__(self):
+        self.ws = None
+        self.warm = False  # the next level measurement is a warm-up and is discarded
+        self.killed = False  # OBS was killed, not quit: there is no leak report to compare
+        self._baseline_leaks = None
+
+    # ---- OBS process -------------------------------------------------------------------------------------------
+    def connect(self, ceiling=90):
+        def attempt():
+            try:
+                c = obsws.ReqClient(host="127.0.0.1", port=4455, password=PASSWORD, timeout=5)
+                c.get_scene_list()
+                return c
+            except Exception:  # noqa: BLE001 - obs-websocket is not up yet, whatever the reason
+                return None
+        self.ws = wait_until(attempt, ceiling=ceiling, interval=1, what="obs-websocket")
+        self.warm = True
+        return self.ws
+
+    def ensure_obs(self):
+        if not obs_running():
+            ctl("start")
+        self.killed = False
+        return self.connect()
+
+    def stop_obs(self, ceiling=60):
+        """Clean quit: SIGINT (SIGTERM kills OBS without a leak report). Returns the exit status."""
+        ctl("stop")
+        self._wait_exit(ceiling)
+        self.ws = None
+        with open(OBS_EXIT) as f:
+            return int(f.read().strip())
+
+    def kill_obs(self):
+        ctl("kill")
+        self._wait_exit(30)
+        self.ws = None
+        self.killed = True
+
+    def _wait_exit(self, ceiling):
+        wait_until(lambda: not obs_running() and os.path.exists(OBS_EXIT), ceiling=ceiling, what="OBS exit")
+
+    def restart_obs(self, env=None, quit=True):
+        """Quits OBS (SIGINT; kill with quit=False) and starts it again with the config kept. `env` adds variables for
+        that start only."""
+        if obs_running():
+            if quit:
+                self.stop_obs()
+            else:
+                self.kill_obs()
+        ctl(" ".join(["start"] + [f"{k}={v}" for k, v in (env or {}).items()]))
+        wait_until(obs_running, ceiling=10, what="OBS start")
+        self.killed = False
+        return self.connect()
+
+    def reset_config(self):
+        """Puts the pristine seeded collection back and selects it, so that the next test starts from it."""
+        for f in os.listdir(f"{CONFIG}/basic/scenes"):
+            os.remove(f"{CONFIG}/basic/scenes/{f}")
+        shutil.copy(SEED, f"{CONFIG}/basic/scenes/bench.json")
+        subprocess.run(["python3", "/opt/bench/select_collection.py", CONFIG, "bench"], check=True)
+
+    def seed_collection(self, collection, name="seeded", env=None):
+        """Writes `collection` (the scene collection JSON as a dict) and starts OBS on it."""
+        if obs_running():
+            self.stop_obs()
+        collection = dict(collection, name=name)
+        with open(f"{CONFIG}/basic/scenes/{name}.json", "w") as f:
+            json.dump(collection, f)
+        subprocess.run(["python3", "/opt/bench/select_collection.py", CONFIG, name], check=True)
+        return self.restart_obs(env=env)
+
+    # ---- bench interface ---------------------------------------------------------------------------------------
+    def bench_req(self, request, data=None):
+        """A request of the vendor jeetbot_bench (bench builds only) -> its responseData."""
+        r = self.ws.send("CallVendorRequest", {"vendorName": "jeetbot_bench", "requestType": request,
+                                               "requestData": data or {}}, raw=True)
+        return r.get("responseData", r)
+
+    def state(self):
+        return self.bench_req("monitor_get_state")
+
+    def source_state(self, source):
+        for s in self.state()["sources"]:
+            if source in (s["name"], s["uuid"]):
+                return s["state"]
+        return None
+
+    def wait_state(self, source, state, ceiling=30):
+        return wait_until(lambda: self.source_state(source) == state, ceiling=ceiling,
+                          what=f"{source} in state {state}")
+
+    def set_monitoring_device(self, name, device_id):
+        return self.bench_req("test_set_monitoring_device", {"name": name, "id": device_id})
+
+    def pause(self, point, ms):
+        return self.bench_req("test_pause", {"point": point, "ms": ms})
+
+    def set_tick(self, ms):
+        return self.bench_req("test_set_tick", {"ms": ms})
+
+    def resync(self):
+        return self.bench_req("monitor_resync")
+
+    # ---- scene helpers -----------------------------------------------------------------------------------------
+    def add_media(self, name="media", scene="bench"):
+        """Looped sine source (1 kHz, -12 dBFS), monitoring off, fader 0 dB."""
+        self.ws.create_input(scene, name, "ffmpeg_source",
+                             {"local_file": f"{ASSETS}/sine1k.wav", "looping": True, "close_when_inactive": False,
+                              "is_local_file": True}, True)
+        self.ws.set_input_audio_monitor_type(name, "OBS_MONITORING_TYPE_NONE")
+        self.warm = True
+
+    def add_browser(self, name="browser", scene="bench", page="browser.html"):
+        self.ws.create_input(scene, name, "browser_source",
+                             {"is_local_file": True, "local_file": f"{ASSETS}/{page}", "reroute_audio": True,
+                              "width": 320, "height": 240, "restart_when_active": False, "shutdown": False}, True)
+        self.ws.set_input_audio_monitor_type(name, "OBS_MONITORING_TYPE_NONE")
+        self.warm = True
+
+    def mute_others(self, keep):
+        """A muted source is still monitored (OBS 32), so the others are silenced by monitor type NONE too."""
+        for i in self.ws.get_input_list().inputs:
+            if i["inputName"] != keep:
+                self.ws.set_input_mute(i["inputName"], True)
+                self.ws.set_input_audio_monitor_type(i["inputName"], "OBS_MONITORING_TYPE_NONE")
+
+    # ---- measurement -------------------------------------------------------------------------------------------
+    def _record(self, seconds):
+        """Records `seconds` of the profile's output while parec reads the monitoring sink; -> (monitor samples,
+        mkv path)."""
+        raw = f"/tmp/mon_{os.getpid()}.raw"
+        p = subprocess.Popen(["parec", "-d", f"{MONITOR_SINK}.monitor", "--format=s16le", "--rate=48000",
+                              "--channels=2", "--latency-msec=20", "--raw", raw])
+        time.sleep(0.3)
+        self.ws.start_record()
+        time.sleep(seconds)
+        p.terminate()
+        p.wait()
+        path = self.stop_record()
+        mon = read_raw_s16(raw)
+        os.remove(raw)
+        return mon, path
+
+    def stop_record(self):
+        path = self.ws.stop_record().output_path
+        wait_until(lambda: subprocess.run(["ffprobe", "-v", "error", path], capture_output=True).returncode == 0,
+                   ceiling=20, interval=0.5, what="recording readable")
+        # the next StartRecord answers 500 while the output is still shutting down
+        wait_until(lambda: not self.ws.get_record_status().output_active, ceiling=20, what="record output stopped")
+        return path
+
+    def measure(self, seconds=4):
+        """-> (monitor dBFS RMS, recording dBFS RMS), left channel, 1 s skipped at the start. The first measurement
+        after an OBS start or a source re-activation is a warm-up (reads 0.1-0.5 dB low, in stock too): it is taken
+        and thrown away here."""
+        if self.warm:
+            self.warm = False
+            self.measure(seconds=2)
+        mon, path = self._record(seconds + 1.5)
+        rec = decode_rec(path)
+        os.remove(path)
+        return rms_db(mon[SR:SR * (1 + seconds)]), rms_db(rec[int(SR * 1.5):int(SR * (1.5 + seconds))])
+
+    def clicks(self, seconds=12, stream=0):
+        """Click onsets in the recording's audio track `stream` (0 = track 1) -> [(time s, peak dBFS)]."""
+        _, path = self._record(seconds)
+        ons, peaks = tracks.onsets(tracks.decode(path, stream))
+        os.remove(path)
+        return [(float(t), db(float(p))) for t, p in zip(ons, peaks)]
+
+    # ---- leak baseline -----------------------------------------------------------------------------------------
+    def baseline_leaks(self):
+        """Leak count in the OBS log of a run of this image without the plugin (11 in some images, not 0), cached for
+        the session. Leaves OBS stopped."""
+        if self._baseline_leaks is None:
+            self.restart_obs(env={"JBB_NO_PLUGIN": "1"})
+            self.add_media()
+            self.ws.set_input_audio_monitor_type("media", "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
+            time.sleep(3)
+            self.stop_obs()
+            self._baseline_leaks = leak_count(log())
+            assert self._baseline_leaks is not None, "no leak report in the no-plugin run"
+        return self._baseline_leaks
+
+
+# ---- latency helpers (the tests that use them are marked local) ----------------------------------------------
+def ensure_not_latched(stream, restart, limit=3):
+    """On Pulse a monitor stream comes up latched (a constant extra delay) in 5-13 % of starts, and a resync is a new
+    start. 2 s after monitoring starts, if the stream's buffer is above 100 ms call `restart()`, wait 2 s, look again;
+    fail after `limit` restarts. -> the number of restarts."""
+    time.sleep(2)
+    for n in range(limit + 1):
+        buf = monitor_buffer_ms(stream)
+        if buf is not None and buf <= 100:
+            return n
+        if n == limit:
+            break
+        restart()
+        time.sleep(2)
+    raise AssertionError(f"{stream} still latched after {limit} restarts")
+
+
+def resync_until_clean(bench, stream, max=3):
+    """monitor_resync, wait 2 s, pass when the buffer is at most 60 ms, else again; fail after `max`. -> the count."""
+    for n in range(1, max + 1):
+        bench.resync()
+        time.sleep(2)
+        buf = monitor_buffer_ms(stream)
+        if buf is not None and buf <= 60:
+            return n
+    raise AssertionError(f"{stream} not clean after {max} resyncs")
