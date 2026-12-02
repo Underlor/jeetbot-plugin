@@ -9,7 +9,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   add_subdirectory(../../src/core core)
 endif()
 
-add_executable(jbm_unit main.cpp smoke.cpp conflict.cpp gain_test.cpp settings_test.cpp)
+add_executable(jbm_unit main.cpp smoke.cpp conflict.cpp gain_test.cpp settings_test.cpp state_test.cpp)
 target_include_directories(jbm_unit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../deps)
 target_link_libraries(jbm_unit PRIVATE jbm_core)
 add_test(NAME jbm_unit COMMAND jbm_unit)
