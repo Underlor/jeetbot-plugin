@@ -1,0 +1,3 @@
+# Vendored headers, kept exactly as upstream ships them.
+DisableFormat: true
+SortIncludes: Never
