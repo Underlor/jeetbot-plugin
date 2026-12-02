@@ -2,7 +2,6 @@
 (docs/states.md). Every test asserts by level, state or log, never by elapsed time."""
 import os
 import threading
-import time
 
 import pytest
 
@@ -122,14 +121,19 @@ def test_core_on_and_off_inside_one_reconcile_keeps_own(bench, slow_tick):
     bench.wait_state(MEDIA, "own")
     bench.wait_monitor(REF_DB - 10)
     assert bench.pause("reconcile_apply", 300) == {"ok": True}
+    begins, ends = log_count("bench pause reconcile_apply begin"), log_count("bench pause reconcile_apply end")
     try:
         other = bench.new_client()
         sender = threading.Thread(target=lambda: bench.bench_req(
             "monitor_set_source", {"source": MEDIA, "db": -12}, client=other))
         sender.start()  # its reconcile sleeps 300 ms in the apply step
-        time.sleep(0.1)  # into the sleeping reconcile; the pause is 300 ms
+        wait_until(lambda: log_count("bench pause reconcile_apply begin") > begins, interval=0.01,
+                   what="the reconcile asleep in its apply step")
         bench.ws.set_input_audio_monitor_type(MEDIA, "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
         bench.ws.set_input_audio_monitor_type(MEDIA, "OBS_MONITORING_TYPE_NONE")
+        # both requests are answered and that reconcile has not woken yet: they landed inside its window
+        assert log_count("bench pause reconcile_apply end") == ends, "the on/off came after the reconcile woke"
+        assert log_count("bench pause reconcile_apply begin") == begins + 1
         sender.join()
     finally:
         bench.pause("reconcile_apply", 0)
