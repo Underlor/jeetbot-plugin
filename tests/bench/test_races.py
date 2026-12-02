@@ -1,6 +1,10 @@
 """Teardown against everything else that uses a tap (R45): sources are created and removed while the refresh button, level
 changes and OBS's own monitoring hit them. Nothing may be used after its release, every twin is released exactly once,
-and a source that stays in own plays at its level afterwards."""
+and a source that stays in own plays at its level afterwards.
+
+OBS does not serialise monitoring changes on one source: two threads setting it at once crash OBS itself. So the level
+changes (which make the plugin switch the source's monitoring) go to the even race sources and OBS's own monitoring
+requests to the odd ones; no source has two writers."""
 import threading
 
 from obsws_python.error import OBSSDKRequestError
@@ -69,13 +73,13 @@ def test_teardown_races(bench):
         while not done.is_set():
             n += 1
             name = current["name"]
-            if name:
+            if name and int(name[4:]) % 2 == 0:
                 request(ws, "monitor_set_source", {"source": name, "db": -30.0 + n % 25})
 
     def core_toggles(ws):
         while not done.is_set():
             name = current["name"]
-            if not name:
+            if not name or int(name[4:]) % 2 == 0:
                 continue
             for kind in ("OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT", "OBS_MONITORING_TYPE_NONE"):
                 try:
