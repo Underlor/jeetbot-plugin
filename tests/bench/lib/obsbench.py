@@ -6,6 +6,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import time
 
@@ -56,6 +57,11 @@ def obs_running():
 
 
 def ctl(line):
+    """Sends a command to the container's supervisor. Waits for its fifo first: a command sent while the container is
+    still starting was written to a plain file that the supervisor then deleted, and the start with its environment
+    was lost."""
+    wait_until(lambda: os.path.exists(CTL) and stat.S_ISFIFO(os.stat(CTL).st_mode), ceiling=30,
+               what="the OBS supervisor")
     with open(CTL, "w") as f:
         f.write(line + "\n")
 
