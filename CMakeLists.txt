@@ -50,6 +50,7 @@ target_sources(
     src/obs/tap_cb.cpp
     src/obs/conflict_watch.cpp
     src/obs/default_device.cpp
+    src/obs/controller.cpp
 )
 
 if(WIN32)
