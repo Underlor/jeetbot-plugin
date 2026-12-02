@@ -3,7 +3,9 @@
 # Builds the images and the plugin binary, runs the bench tests of that OBS version in a container and copies junit.xml,
 # the OBS logs and the screenshots to tests/bench/out/<ver>/. Without --local only tests not marked `local` run (what CI
 # runs); with it, only the `local` ones (timing tests, for a host with nothing else running).
-# Environment: BENCH_PREFIX (container name prefix, default jbb), JBM_BENCH_HOOKS (ON|OFF, default ON), JBM_SANITIZE.
+# Environment: BENCH_PREFIX (container name prefix, default jbb), JBM_BENCH_HOOKS (ON|OFF, default ON), JBM_SANITIZE,
+# BENCH_DEST (folder under out/ for the results, default the series), BENCH_CMD (a shell command run in /bench in place
+# of pytest: longrun.py uses it).
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -16,7 +18,7 @@ for a in "$@"; do
   if [ "$a" = --local ]; then MARK=local; else ARGS+=("$a"); fi
 done
 PREFIX=${BENCH_PREFIX:-jbb}
-OUT="$HERE/out"; DEST="$OUT/$SEL"
+OUT="$HERE/out"; DEST="$OUT/${BENCH_DEST:-$SEL}"
 mkdir -p "$OUT/build" "$OUT/plugin" "$DEST"
 rm -rf "${DEST:?}"/*
 
@@ -46,8 +48,12 @@ docker run -d --name "$NAME" --shm-size 512m --cap-add SYS_PTRACE -e BENCH_OBS_S
   -v "$OUT/plugin/jeetbot:/plugins/jeetbot:ro" -v "$HERE:/bench:ro" "jeetbot-bench:$OBS_VERSION" > /dev/null
 
 rc=0
-docker exec -w /bench -e BENCH_OBS_SERIES="$SEL" -e PYTHONDONTWRITEBYTECODE=1 "$NAME" \
-  python3 -m pytest -p no:cacheprovider --junitxml=/tmp/junit.xml -m "$MARK" "${ARGS[@]}" || rc=$?
+if [ -n "${BENCH_CMD:-}" ]; then
+  docker exec -w /bench -e BENCH_OBS_SERIES="$SEL" -e PYTHONDONTWRITEBYTECODE=1 "$NAME" bash -c "$BENCH_CMD" || rc=$?
+else
+  docker exec -w /bench -e BENCH_OBS_SERIES="$SEL" -e PYTHONDONTWRITEBYTECODE=1 "$NAME" \
+    python3 -m pytest -p no:cacheprovider --junitxml=/tmp/junit.xml -m "$MARK" "${ARGS[@]}" || rc=$?
+fi
 
 docker exec "$NAME" bash -c 'echo stop > /tmp/obsctl' > /dev/null 2>&1 || true
 docker cp "$NAME:/tmp/junit.xml" "$DEST/" 2> /dev/null || true
