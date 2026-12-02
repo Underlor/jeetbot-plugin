@@ -54,6 +54,8 @@ target_sources(
     src/obs/config.cpp
     src/obs/events.cpp
     src/ui/dispatcher_qt.cpp
+    src/ui/dock.cpp
+    src/ui/source_row.cpp
 )
 
 if(WIN32)

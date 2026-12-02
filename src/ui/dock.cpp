@@ -1,0 +1,399 @@
+#include "ui/dock.hpp"
+
+#include <obs-frontend-api.h>
+#include <obs-module.h>
+
+#include <QAction>
+#include <QCollator>
+#include <QDesktopServices>
+#include <QDockWidget>
+#include <QFontMetrics>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QLocale>
+#include <QMetaObject>
+#include <QMouseEvent>
+#include <QPointer>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QToolButton>
+#include <QUrl>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <functional>
+#include <set>
+
+#include "obs/config.hpp"
+#include "ui/source_row.hpp"
+
+namespace {
+
+constexpr const char *kDockId = "jeetbot_monitor_dock";
+constexpr const char *kGuideUrl = "https://github.com/Underlor/jeetbot-plugin#readme";
+
+// Clicking it calls on_click; used for the summary line of the block.
+class ClickLabel : public QLabel {
+public:
+	std::function<void()> on_click;
+
+protected:
+	void mouseReleaseEvent(QMouseEvent *e) override
+	{
+		if (e->button() == Qt::LeftButton && on_click)
+			on_click();
+	}
+};
+
+// 0 one, 1 few, 2 many; which rule applies is a key of the locale file.
+int plural_index(int n)
+{
+	if (jb_tr("Plural.Rule") == "ru") {
+		const int n10 = n % 10, n100 = n % 100;
+		if (n10 == 1 && n100 != 11)
+			return 0;
+		if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20))
+			return 1;
+		return 2;
+	}
+	return n == 1 ? 0 : 2;
+}
+
+// prefix is "Needs.Count" or "Banner.Count"; the three keys under it hold the forms with %1 for the number.
+QString count_text(const std::string &prefix, int n)
+{
+	static const char *const suffix[] = {".One", ".Few", ".Many"};
+	return jb_tr((prefix + suffix[plural_index(n)]).c_str()).arg(n);
+}
+
+QToolButton *flat_button(const QString &text, const QString &tip)
+{
+	auto *b = new QToolButton;
+	b->setAutoRaise(true);
+	b->setText(text);
+	b->setToolTip(tip);
+	b->setFocusPolicy(Qt::NoFocus);
+	return b;
+}
+
+void open_guide()
+{
+	QDesktopServices::openUrl(QUrl(QString::fromUtf8(kGuideUrl)));
+}
+
+// Index at which a source of this name goes among the existing rows, so that the list stays sorted by name
+// the way the user's language sorts. Existing rows are never moved: a name is compared once, on insertion.
+template<typename Map> int sorted_index(const std::vector<std::string> &order, const Map &rows, const QString &name)
+{
+	QCollator collator{QLocale(QString::fromUtf8(obs_get_locale()))};
+	collator.setCaseSensitivity(Qt::CaseInsensitive);
+	collator.setNumericMode(true);
+	int i = 0;
+	for (const std::string &u : order) {
+		if (collator.compare(rows.at(u)->name(), name) > 0)
+			break;
+		++i;
+	}
+	return i;
+}
+
+} // namespace
+
+MonitorDock::MonitorDock(Controller &controller) : QWidget(nullptr), controller_(&controller)
+{
+	auto *outer = new QVBoxLayout(this);
+	outer->setContentsMargins(4, 4, 4, 4);
+	outer->setSpacing(4);
+
+	auto *head = new QHBoxLayout;
+	device_ = new QLabel;
+	device_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+	device_->setToolTip(jb_tr("Header.DeviceTip"));
+	auto *resync = flat_button(QString::fromUtf8("⟳"), jb_tr("Header.ResyncTip"));
+	auto *guide = flat_button("?", jb_tr("Header.GuideTip"));
+	head->addWidget(device_, 1);
+	head->addWidget(resync);
+	head->addWidget(guide);
+	outer->addLayout(head);
+	connect(resync, &QToolButton::clicked, this, [this] {
+		if (controller_)
+			controller_->resync();
+	});
+	connect(guide, &QToolButton::clicked, this, [] { open_guide(); });
+
+	auto *scroll = new QScrollArea;
+	scroll->setWidgetResizable(true);
+	scroll->setFrameShape(QFrame::NoFrame);
+	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+	auto *content = new QWidget;
+	auto *col = new QVBoxLayout(content);
+	col->setContentsMargins(0, 0, 0, 0);
+	col->setSpacing(4);
+	scroll->setWidget(content);
+	outer->addWidget(scroll, 1);
+
+	banner_ = new QFrame;
+	banner_->setObjectName("jbBanner");
+	// The one place with colours of our own: a warning. Translucent, so it reads on any theme.
+	banner_->setStyleSheet(
+		"#jbBanner { border: 1px solid #d9822b; border-radius: 3px; background: rgba(217, 130, 43, 45); }");
+	auto *banner_col = new QVBoxLayout(banner_);
+	banner_col->setContentsMargins(6, 4, 6, 4);
+	banner_text_ = new QLabel;
+	banner_text_->setWordWrap(true);
+	banner_text_->setTextFormat(Qt::PlainText);
+	auto *help = new QPushButton(jb_tr("Banner.Help"));
+	help->setFocusPolicy(Qt::NoFocus);
+	banner_col->addWidget(banner_text_);
+	banner_col->addWidget(help, 0, Qt::AlignRight);
+	banner_->setVisible(false);
+	col->addWidget(banner_);
+	connect(help, &QPushButton::clicked, this, [] { open_guide(); });
+
+	empty_ = new QLabel(jb_tr("Empty"));
+	empty_->setEnabled(false);
+	empty_->setAlignment(Qt::AlignCenter);
+	col->addWidget(empty_);
+
+	auto *rows = new QWidget;
+	rows_layout_ = new QVBoxLayout(rows);
+	rows_layout_->setContentsMargins(0, 0, 0, 0);
+	rows_layout_->setSpacing(2);
+	col->addWidget(rows);
+	col->addStretch(1);
+
+	needs_box_ = new QWidget;
+	auto *needs_col = new QVBoxLayout(needs_box_);
+	needs_col->setContentsMargins(0, 0, 0, 0);
+	needs_col->setSpacing(2);
+	auto *line = new QFrame;
+	line->setFrameShape(QFrame::HLine);
+	line->setFrameShadow(QFrame::Sunken);
+	needs_col->addWidget(line);
+	auto *summary = new ClickLabel;
+	summary->setWordWrap(true);
+	summary->setTextFormat(Qt::PlainText);
+	summary->setCursor(Qt::PointingHandCursor);
+	summary->on_click = [this] {
+		set_expanded(!needs_expanded_);
+	};
+	needs_summary_ = summary;
+	needs_col->addWidget(needs_summary_);
+	needs_list_ = new QWidget;
+	needs_layout_ = new QVBoxLayout(needs_list_);
+	needs_layout_->setContentsMargins(12, 0, 0, 0);
+	needs_layout_->setSpacing(0);
+	auto *needs_hint = new QLabel(jb_tr("Needs.Hint"));
+	needs_hint->setWordWrap(true);
+	needs_hint->setEnabled(false);
+	needs_layout_->addWidget(needs_hint);
+	needs_list_->setVisible(false);
+	needs_col->addWidget(needs_list_);
+	needs_box_->setVisible(false);
+	col->addWidget(needs_box_);
+
+	render();
+}
+
+MonitorDock::~MonitorDock() = default;
+
+QSize MonitorDock::sizeHint() const
+{
+	return QSize(340, 280);
+}
+
+void MonitorDock::detach()
+{
+	controller_ = nullptr;
+}
+
+void MonitorDock::request_render()
+{
+	if (render_pending_.exchange(true))
+		return;
+	QMetaObject::invokeMethod(
+		this,
+		[this] {
+			render_pending_ = false;
+			render();
+		},
+		Qt::QueuedConnection);
+}
+
+void MonitorDock::set_expanded(bool on)
+{
+	needs_expanded_ = on;
+	needs_list_->setVisible(on);
+	render();
+}
+
+void MonitorDock::render()
+{
+	if (!controller_)
+		return;
+	const std::shared_ptr<const Snapshot> snap = controller_->snapshot();
+	const QString dev = !snap->device_name.empty() ? QString::fromStdString(snap->device_name)
+			    : !snap->device_id.empty() ? QString::fromStdString(snap->device_id)
+						       : jb_tr("Header.DeviceUnknown");
+	device_->setText(jb_tr("Header.Device").arg(dev));
+
+	needs_count_ = static_cast<int>(std::count_if(snap->rows.begin(), snap->rows.end(), [](const RowView &r) {
+		return r.row == jbm::RowState::NeedsSetup;
+	}));
+	needs_warning_ = snap->unrouted_unheard;
+	render_banner(*snap, needs_count_);
+	render_rows(*snap);
+	render_needs(*snap);
+	empty_->setVisible(rows_.empty() && needs_rows_.empty());
+}
+
+void MonitorDock::render_banner(const Snapshot &snap, int needs_count)
+{
+	banner_->setVisible(snap.conflict);
+	if (!snap.conflict)
+		return;
+	const QString src = QString::fromStdString(snap.conflict_source);
+	QStringList steps;
+	if (needs_count > 0) // step 1 is left out when there is nothing to tick
+		steps << jb_tr("Banner.Step.Setup").arg(count_text("Banner.Count", needs_count));
+	steps << jb_tr("Banner.Step.Ear");
+	steps << jb_tr("Banner.Step.Mute").arg(src);
+	for (int i = 0; i < steps.size(); ++i)
+		steps[i] = QString::number(i + 1) + ") " + steps[i];
+	banner_text_->setText(jb_tr("Banner.Head").arg(src) + " " + steps.join("; ") + ".");
+}
+
+void MonitorDock::render_rows(const Snapshot &snap)
+{
+	std::set<std::string> wanted;
+	for (const RowView &v : snap.rows)
+		if (v.row != jbm::RowState::NeedsSetup && v.row != jbm::RowState::Hidden)
+			wanted.insert(v.uuid);
+
+	for (auto it = row_order_.begin(); it != row_order_.end();) {
+		if (wanted.count(*it)) {
+			++it;
+			continue;
+		}
+		SourceRow *w = rows_.at(*it);
+		rows_.erase(*it);
+		rows_layout_->removeWidget(w);
+		w->hide();
+		w->deleteLater();
+		it = row_order_.erase(it);
+	}
+
+	for (const RowView &v : snap.rows) {
+		if (!wanted.count(v.uuid))
+			continue;
+		auto found = rows_.find(v.uuid);
+		if (found == rows_.end()) {
+			auto *w = new SourceRow(*controller_, v.uuid, [this] { request_render(); });
+			const int at = sorted_index(row_order_, rows_, QString::fromStdString(v.name));
+			rows_layout_->insertWidget(at, w);
+			row_order_.insert(row_order_.begin() + at, v.uuid);
+			found = rows_.emplace(v.uuid, w).first;
+		}
+		found->second->apply(v);
+	}
+}
+
+void MonitorDock::render_needs(const Snapshot &snap)
+{
+	std::set<std::string> wanted;
+	for (const RowView &v : snap.rows)
+		if (v.row == jbm::RowState::NeedsSetup)
+			wanted.insert(v.uuid);
+
+	for (auto it = needs_order_.begin(); it != needs_order_.end();) {
+		if (wanted.count(*it)) {
+			++it;
+			continue;
+		}
+		NeedsRow *w = needs_rows_.at(*it);
+		needs_rows_.erase(*it);
+		needs_layout_->removeWidget(w);
+		w->hide();
+		w->deleteLater();
+		it = needs_order_.erase(it);
+	}
+
+	for (const RowView &v : snap.rows) {
+		if (!wanted.count(v.uuid))
+			continue;
+		const QString name = QString::fromStdString(v.name);
+		auto found = needs_rows_.find(v.uuid);
+		if (found == needs_rows_.end()) {
+			auto *w = new NeedsRow(v.uuid, name);
+			const int at = sorted_index(needs_order_, needs_rows_, name);
+			needs_layout_->insertWidget(at + 1, w); // index 0 is the hint
+			needs_order_.insert(needs_order_.begin() + at, v.uuid);
+			found = needs_rows_.emplace(v.uuid, w).first;
+		}
+		found->second->set_name(name);
+	}
+
+	needs_box_->setVisible(needs_count_ > 0);
+	const QString count = count_text("Needs.Count", needs_count_);
+	const QString arrow = QString::fromUtf8(needs_expanded_ ? "▾ " : "▸ ");
+	needs_summary_->setText(arrow + jb_tr(needs_warning_ ? "Needs.Warning" : "Needs.Summary").arg(count));
+	// The one warning of this block; colour only, so it reads on either theme.
+	needs_summary_->setStyleSheet(needs_warning_ ? "color: #e0a030;" : "");
+}
+
+namespace {
+
+QPointer<MonitorDock> g_dock;
+
+void show_dock()
+{
+	if (!g_dock)
+		return;
+	QWidget *w = g_dock->parentWidget() ? g_dock->parentWidget() : g_dock.data();
+	w->show();
+	w->raise();
+}
+
+// The dock is created hidden and floating; on the very first run it is shown once.
+void on_frontend_event(enum obs_frontend_event event, void *)
+{
+	if (event != OBS_FRONTEND_EVENT_FINISHED_LOADING)
+		return;
+	ModuleConfig cfg = config_load();
+	if (cfg.dock_shown_once)
+		return;
+	show_dock();
+	cfg.dock_shown_once = true;
+	config_save(cfg);
+}
+
+} // namespace
+
+void dock_create(Controller &controller)
+{
+	auto *dock = new MonitorDock(controller);
+	if (!obs_frontend_add_dock_by_id(kDockId, obs_module_text("Dock.Title"), dock)) {
+		delete dock;
+		return;
+	}
+	g_dock = dock;
+	if (auto *action = static_cast<QAction *>(obs_frontend_add_tools_menu_qaction(obs_module_text("Menu.Action"))))
+		QObject::connect(action, &QAction::triggered, dock, [] { show_dock(); });
+	obs_frontend_add_event_callback(on_frontend_event, nullptr);
+}
+
+void dock_destroy()
+{
+	obs_frontend_remove_event_callback(on_frontend_event, nullptr);
+	if (!g_dock)
+		return;
+	g_dock->detach();
+	obs_frontend_remove_dock(kDockId); // OBS deletes the widget; null already when OBS's window is gone
+}
+
+void dock_changed()
+{
+	if (g_dock)
+		g_dock->request_render();
+}

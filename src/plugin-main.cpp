@@ -35,6 +35,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs/mon_api.hpp"
 #include "obs/twin.hpp"
 #include "ui/dispatcher_qt.hpp"
+#include "ui/dock.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
@@ -49,8 +50,7 @@ std::unique_ptr<Events> g_events;
 
 void log_banner()
 {
-	jb_log(LOG_INFO, "loaded %s from %s", PLUGIN_VERSION,
-	       obs_get_module_binary_path(obs_current_module()));
+	jb_log(LOG_INFO, "loaded %s from %s", PLUGIN_VERSION, obs_get_module_binary_path(obs_current_module()));
 	jb_log(LOG_INFO, "OBS built %d.%d.%d, running %s; Qt built %s, running %s", LIBOBS_API_MAJOR_VER,
 	       LIBOBS_API_MINOR_VER, LIBOBS_API_PATCH_VER, obs_get_version_string(), QT_VERSION_STR, qVersion());
 
@@ -88,9 +88,8 @@ bool obs_module_load(void)
 				g_controller->reconcile_all();
 		},
 		[] { obs_frontend_save(); });
-	g_controller = std::make_unique<Controller>(
-		*g_ui, [] { /* the snapshot changed: the dock re-renders here (T12) */ }, [] { g_ui->request_save(); });
-	// T12 creates the dock here, after the controller, and registers it with obs_frontend_add_dock_by_id.
+	g_controller = std::make_unique<Controller>(*g_ui, [] { dock_changed(); }, [] { g_ui->request_save(); });
+	dock_create(*g_controller);
 
 	g_controller->conflict_watch().start([] {
 		if (g_ui)
@@ -120,7 +119,7 @@ void obs_module_unload(void)
 		g_events->stop();
 	if (g_controller)
 		g_controller->conflict_watch().stop();
-	// T12 destroys the dock here, before the controller.
+	dock_destroy();
 
 	if (g_controller) {
 		g_controller->shutdown();
