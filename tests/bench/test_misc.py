@@ -1,8 +1,6 @@
 """Hints, the log, the resync and the stall report (R34, R47, R50)."""
 import re
 
-import pytest
-
 from lib.obsbench import REF_DB, TOL, freeze_obs, log, wait_until
 from saved import assert_level, edit_collection, play_own
 
