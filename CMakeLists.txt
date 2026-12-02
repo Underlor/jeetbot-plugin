@@ -67,10 +67,8 @@ endif()
 
 if(JBM_BENCH_HOOKS)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE JBM_BENCH_HOOKS=1)
-  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/obs/bench_hooks.cpp)
-  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/src/obs/bench_api.cpp")
-    target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/obs/bench_api.cpp)
-  endif()
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/obs/bench_api.cpp src/obs/bench_hooks.cpp)
+  target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE deps)
 endif()
 
 if(JBM_BUILD_TESTS)

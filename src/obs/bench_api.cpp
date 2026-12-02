@@ -1,0 +1,262 @@
+/*
+Jeetbot plugin for OBS Studio
+Copyright (C) 2026 Underlor
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
+#include "obs/bench_api.hpp"
+
+#include "obs-websocket-api.h"
+#include <obs.hpp>
+
+#include <chrono>
+#include <future>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "core/gain.hpp"
+#include "obs/bench_hooks.hpp"
+#include "obs/log.hpp"
+
+// Test code called by our own tests: no input hardening. The refusals come from plan_action.
+
+namespace {
+
+Controller *g_controller = nullptr;
+Dispatcher *g_ui = nullptr;
+
+struct Outcome {
+	bool ok = false;
+	std::string error;
+};
+
+// Runs fn on T-UI and waits for it. The websocket thread holds no libobs lock and T-UI never waits for it.
+Outcome run_on_ui(std::function<Outcome()> fn)
+{
+	auto promise = std::make_shared<std::promise<Outcome>>();
+	std::future<Outcome> result = promise->get_future();
+	g_ui->post([promise, fn = std::move(fn)] { promise->set_value(fn()); });
+	if (result.wait_for(std::chrono::seconds(10)) != std::future_status::ready)
+		return {false, "timeout"};
+	try {
+		return result.get();
+	} catch (const std::future_error &) { // the dispatcher dropped the call at unload
+		return {false, "timeout"};
+	}
+}
+
+void answer(obs_data_t *response, const Outcome &o)
+{
+	obs_data_set_bool(response, "ok", o.ok);
+	if (!o.ok)
+		obs_data_set_string(response, "error", o.error.c_str());
+}
+
+const char *state_name(jbm::RowState s)
+{
+	switch (s) {
+	case jbm::RowState::Off:
+		return "off";
+	case jbm::RowState::Stock:
+		return "stock";
+	case jbm::RowState::StockOnly:
+		return "stock_only";
+	case jbm::RowState::Own:
+		return "own";
+	case jbm::RowState::OwnMuted:
+		return "own_muted";
+	case jbm::RowState::OwnBlocked:
+		return "own_blocked";
+	case jbm::RowState::NeedsSetup:
+		return "needs_setup";
+	case jbm::RowState::Hidden:
+		break;
+	}
+	return "hidden";
+}
+
+void get_state(obs_data_t *, obs_data_t *response, void *)
+{
+	const auto snap = g_controller->snapshot();
+
+	OBSDataAutoRelease device = obs_data_create();
+	obs_data_set_string(device, "name", snap->device_name.c_str());
+	obs_data_set_string(device, "id", snap->device_id.c_str());
+	obs_data_set_obj(response, "device", device);
+
+	OBSDataAutoRelease conflict = obs_data_create();
+	obs_data_set_bool(conflict, "active", snap->conflict);
+	obs_data_set_string(conflict, "source", snap->conflict_source.c_str());
+	obs_data_set_obj(response, "conflict", conflict);
+
+	obs_data_set_bool(response, "unrouted_unheard", snap->unrouted_unheard);
+
+	OBSDataArrayAutoRelease sources = obs_data_array_create();
+	for (const RowView &r : snap->rows) {
+		OBSDataAutoRelease item = obs_data_create();
+		obs_data_set_string(item, "uuid", r.uuid.c_str());
+		obs_data_set_string(item, "name", r.name.c_str());
+		obs_data_set_string(item, "state", state_name(r.row));
+		if (r.shown_db > jbm::kMinDb) // at or below it the key is absent: null, what the dock shows as -inf
+			obs_data_set_double(item, "db", r.shown_db);
+		obs_data_set_bool(item, "muted", r.muted);
+		obs_data_set_bool(item, "can_enter_own", r.can_enter_own);
+		obs_data_set_bool(item, "am_filter", r.am_filter);
+		obs_data_array_push_back(sources, item);
+	}
+	obs_data_set_array(response, "sources", sources);
+}
+
+struct SetRequest {
+	std::string source;
+	std::string state; // empty: not given
+	bool has_db = false, has_muted = false;
+	float db = 0;
+	bool muted = false;
+};
+
+const RowView *find_row(const Snapshot &snap, const std::string &key)
+{
+	for (const RowView &r : snap.rows)
+		if (r.uuid == key)
+			return &r;
+	for (const RowView &r : snap.rows)
+		if (r.name == key)
+			return &r;
+	return nullptr;
+}
+
+bool owns(jbm::RowState s)
+{
+	return s == jbm::RowState::Own || s == jbm::RowState::OwnMuted || s == jbm::RowState::OwnBlocked;
+}
+
+std::vector<jbm::UserAction> actions_for(const SetRequest &req, const RowView &row)
+{
+	std::vector<jbm::UserAction> out;
+	auto add = [&out](jbm::UserAction::Kind kind, float db = 0, bool muted = false) {
+		jbm::UserAction a;
+		a.kind = kind;
+		a.db = db;
+		a.muted = muted;
+		out.push_back(a);
+	};
+	if (req.state == "own") {
+		if (row.row == jbm::RowState::Stock)
+			add(jbm::UserAction::SetLevel, req.has_db ? req.db : row.shown_db);
+		else if (!owns(row.row))
+			add(jbm::UserAction::ToggleEar);
+	} else if (req.state == "off") {
+		if (row.row != jbm::RowState::Off)
+			add(jbm::UserAction::ToggleEar);
+	} else if (req.state == "stock") {
+		add(jbm::UserAction::UseStock);
+	}
+	if (req.has_db)
+		add(jbm::UserAction::SetLevel, req.db);
+	if (req.has_muted)
+		add(jbm::UserAction::SetMuted, 0, req.muted);
+	return out;
+}
+
+// On T-UI. Stops at the first action plan_action does not accept and answers with its error.
+Outcome set_source_on_ui(const SetRequest &req)
+{
+	const auto snap = g_controller->snapshot();
+	const RowView *row = find_row(*snap, req.source);
+	if (!row)
+		return {false, "not_listed"};
+	const std::string uuid = row->uuid;
+	for (const jbm::UserAction &a : actions_for(req, *row)) {
+		const jbm::ActionPlan plan = g_controller->user_action(uuid, a, "bench");
+		if (!plan.ok)
+			return {false, plan.error ? plan.error : "refused"};
+	}
+	return {true, ""};
+}
+
+void set_source(obs_data_t *request, obs_data_t *response, void *)
+{
+	SetRequest req;
+	req.source = obs_data_get_string(request, "source");
+	if (obs_data_has_user_value(request, "state"))
+		req.state = obs_data_get_string(request, "state");
+	if (obs_data_has_user_value(request, "db")) {
+		req.has_db = true;
+		req.db = static_cast<float>(obs_data_get_double(request, "db"));
+	}
+	if (obs_data_has_user_value(request, "muted")) {
+		req.has_muted = true;
+		req.muted = obs_data_get_bool(request, "muted");
+	}
+	answer(response, run_on_ui([req] { return set_source_on_ui(req); }));
+}
+
+void resync(obs_data_t *, obs_data_t *response, void *)
+{
+	answer(response, run_on_ui([] {
+		       g_controller->resync();
+		       return Outcome{true, ""};
+	       }));
+}
+
+void set_monitoring_device(obs_data_t *request, obs_data_t *response, void *)
+{
+	// R25: no obs-websocket request changes the monitoring device
+	const std::string name = obs_data_get_string(request, "name");
+	const std::string id = obs_data_get_string(request, "id");
+	answer(response, run_on_ui([name, id] {
+		       obs_set_audio_monitoring_device(name.c_str(), id.c_str());
+		       g_controller->reconcile_all();
+		       return Outcome{true, ""};
+	       }));
+}
+
+void test_pause(obs_data_t *request, obs_data_t *response, void *)
+{
+	const bool known = bench_set_pause(obs_data_get_string(request, "point"),
+					   static_cast<int>(obs_data_get_int(request, "ms")));
+	answer(response, {known, "unknown_point"});
+}
+
+void test_set_tick(obs_data_t *request, obs_data_t *response, void *)
+{
+	const int ms = static_cast<int>(obs_data_get_int(request, "ms"));
+	answer(response, run_on_ui([ms] {
+		       g_ui->set_tick_ms(ms);
+		       return Outcome{true, ""};
+	       }));
+}
+
+} // namespace
+
+void bench_api_register(Controller &controller, Dispatcher &ui)
+{
+	g_controller = &controller;
+	g_ui = &ui;
+	obs_websocket_vendor vendor = obs_websocket_register_vendor("jeetbot_bench");
+	if (!vendor) {
+		jb_log(LOG_WARNING, "bench interface not registered: obs-websocket is not available");
+		return;
+	}
+	obs_websocket_vendor_register_request(vendor, "monitor_get_state", get_state, nullptr);
+	obs_websocket_vendor_register_request(vendor, "monitor_set_source", set_source, nullptr);
+	obs_websocket_vendor_register_request(vendor, "monitor_resync", resync, nullptr);
+	obs_websocket_vendor_register_request(vendor, "test_set_monitoring_device", set_monitoring_device, nullptr);
+	obs_websocket_vendor_register_request(vendor, "test_pause", test_pause, nullptr);
+	obs_websocket_vendor_register_request(vendor, "test_set_tick", test_set_tick, nullptr);
+	jb_log(LOG_INFO, "bench interface registered");
+}

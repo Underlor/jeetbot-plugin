@@ -25,6 +25,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <memory>
 
 #include "core/version.hpp"
+#ifdef JBM_BENCH_HOOKS
+#include "obs/bench_api.hpp"
+#endif
 #include "obs/bench_hooks.hpp"
 #include "obs/controller.hpp"
 #include "obs/events.hpp"
@@ -97,6 +100,15 @@ bool obs_module_load(void)
 	g_events->start();
 	return true;
 }
+
+#ifdef JBM_BENCH_HOOKS
+// obs-websocket wants vendors registered here, after every module has loaded.
+void obs_module_post_load(void)
+{
+	if (g_controller && g_ui)
+		bench_api_register(*g_controller, *g_ui);
+}
+#endif
 
 void obs_module_unload(void)
 {
