@@ -20,6 +20,7 @@ struct Dispatcher {
 	virtual void post(std::function<void()>) = 0;               // any thread
 	virtual void set_tick_ms(int ms) = 0;                       // T-UI; period of the reconcile tick
 	virtual void post_after(int ms, std::function<void()>) = 0; // T-UI; one pending call, a new one replaces it
+	virtual void post_reconcile_all() = 0;                      // any thread; calls until it runs post one pass
 	virtual ~Dispatcher() = default;
 };
 

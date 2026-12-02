@@ -3,13 +3,12 @@
 #include <obs-frontend-api.h>
 
 #include "obs/controller.hpp"
-#include "ui/dispatcher_qt.hpp"
 
 // Connects libobs to the controller: the global source signals and the frontend events.
 // start() and stop() run on T-UI. After stop() returns no handler of ours is running or will run.
 class Events {
 public:
-	Events(Controller &controller, QtDispatcher &ui) : controller_(controller), ui_(ui) {}
+	Events(Controller &controller, Dispatcher &ui) : controller_(controller), ui_(ui) {}
 	~Events() { stop(); }
 
 	Events(const Events &) = delete;
@@ -26,6 +25,6 @@ private:
 	void on_frontend_event(enum obs_frontend_event);
 
 	Controller &controller_;
-	QtDispatcher &ui_;
+	Dispatcher &ui_;
 	bool started_ = false;
 };

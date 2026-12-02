@@ -23,7 +23,7 @@ public:
 
 	// Any thread. Any number of calls between two runs post one pass; the capture's volume signal
 	// fires continuously during a fader drag.
-	void post_reconcile_all();
+	void post_reconcile_all() override;
 
 	// T-UI. Starts the save timer unless it is running; a call while it runs does not restart it, so a
 	// steady stream of changes still saves every 2 s.

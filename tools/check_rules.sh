@@ -9,6 +9,8 @@ fail() { echo "$*"; bad=1; }
 out=$(grep -rn 'obs\.h\|<Q' src/core) && fail "src/core includes libobs or Qt:" && echo "$out"
 # src/obs and src/core are Qt-free
 out=$(grep -rn '#include <Q' src/obs src/core) && fail "Qt include in src/obs or src/core:" && echo "$out"
+# ... also not through a ui/ header
+out=$(grep -rnE '#include [<"]ui/' src/obs src/core) && fail "src/obs or src/core includes a ui/ header:" && echo "$out"
 
 # the audio callback: no lock, no allocation, no logging, and exactly four libobs/os calls
 out=$(grep -nE 'malloc|new |blog|jb_log|mutex|lock' src/obs/tap_cb.cpp) && fail "src/obs/tap_cb.cpp has a forbidden word:" && echo "$out"
