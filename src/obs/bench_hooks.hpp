@@ -25,7 +25,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 // JEETBOT_BENCH_IGNORE_CONFLICT=1, read once.
 bool bench_ignore_conflict();
-// Sleeps the milliseconds last set for this point name.
+// Sleeps the milliseconds last set for this point name; a sleep ends early when the point is set to 0 meanwhile.
 void bench_pause(const char *point);
 // Sets the sleep for a point; false when the point is unknown.
 bool bench_set_pause(const char *point, int ms);

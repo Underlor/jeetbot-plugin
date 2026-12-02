@@ -601,8 +601,10 @@ void Controller::source_gone(obs_source_t *src)
 		if (it != entries_.end() && it->second.tap && it->second.tap->is_for(src))
 			tap = std::move(it->second.tap);
 	}
-	if (tap)
+	if (tap) {
+		bench_pause("destroy_detach");
 		tap->detach(src);
+	}
 	ui_.post([this, uuid] { reconcile(uuid); });
 }
 

@@ -33,7 +33,11 @@ struct PausePoint {
 	std::atomic<int> ms;
 };
 
-PausePoint g_points[] = {{"resync", 0}, {"reconcile_apply", 0}};
+PausePoint g_points[] = {{"resync", 0},
+			 {"reconcile_apply", 0},
+			 {"destroy_detach", 0},
+			 {"source_destroy", 0},
+			 {"source_remove", 0}};
 
 PausePoint *find_point(const char *name)
 {
@@ -63,7 +67,8 @@ void bench_pause(const char *point)
 	if (ms <= 0)
 		return;
 	jb_log(LOG_INFO, "bench pause %s begin", point);
-	os_sleep_ms(static_cast<uint32_t>(ms));
+	for (int left = ms; left > 0 && p->ms.load(std::memory_order_relaxed) > 0; left -= 10)
+		os_sleep_ms(10);
 	jb_log(LOG_INFO, "bench pause %s end", point);
 }
 

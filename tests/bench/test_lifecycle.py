@@ -1,10 +1,12 @@
-"""Lifecycle: OBS exit, scene collection switches, the monitoring sink going away (R20, R23, R27)."""
+"""Lifecycle: OBS exit, scene collection switches and reloads, the monitoring sink going away (R20, R23, R27, R55)."""
 import subprocess
+import time
 
 import pytest
+from obsws_python.error import OBSSDKRequestError
 
 from lib import obsbench
-from lib.obsbench import leak_count, log, wait_until
+from lib.obsbench import REF_DB, leak_count, log, log_count, wait_until
 from saved import assert_level, play_own, wait_saved
 
 
@@ -87,6 +89,160 @@ def test_collection_switch_x10(bench):
     assert text.count("twin created") >= 20
     assert text.count("twin created") == text.count("twin released")
     assert leak_count(text) == expected, "more leaks than OBS has by itself with the same switches"
+    bench.reset_config()
+    bench.restart_obs()
+
+
+def _xdo(*args):
+    return subprocess.run(["xdotool", *args], capture_output=True, text=True).stdout.strip()
+
+
+def _open_collection_dialog(item, name):
+    """Scene Collection > Duplicate... (item 1) or Rename... (item 2) in OBS's main window, through the keyboard, with
+    `name` typed into the dialog and not yet confirmed. obs-websocket has no request for either."""
+    main = wait_until(lambda: _xdo("search", "--onlyvisible", "--name", "^OBS "), what="OBS's main window").split()[0]
+    _xdo("windowfocus", "--sync", main)
+    _xdo("key", "alt+s")  # the menu opens with its first item, New..., highlighted
+    time.sleep(0.5)
+    _xdo("key", *["Down"] * item, "Return")
+    # the dialog takes the focus; its title is translated, the main window's starts with "OBS "
+    wait_until(lambda: not _xdo("getwindowfocus", "getwindowname").startswith("OBS "), what="the name dialog")
+    _xdo("key", "ctrl+a")  # Rename... fills in the current name
+    _xdo("type", "--delay", "20", name)
+
+
+HOLD_MS = 60_000  # a pause point held until the test sets it back to 0
+KEEP_RELEASED = 'twin released "keep (Jeetbot)"'
+WINDOW = ("bench pause destroy_detach begin", "bench pause source_remove end", KEEP_RELEASED,
+          "bench pause destroy_detach end")
+
+
+def _window_order(first_line):
+    """The lines of WINDOW in the order of their first occurrence in the log after line `first_line`."""
+    seen = []
+    for ln in log().splitlines()[first_line:]:
+        for mark in WINDOW:
+            if mark in ln and mark not in seen:
+                seen.append(mark)
+    return seen
+
+
+def _hold(bench, point, ms=HOLD_MS):
+    assert bench.pause(point, ms) == {"ok": True}
+
+
+def _begun(point, before):
+    wait_until(lambda: log_count(f"bench pause {point} begin") > before, interval=0.01, what=f"the pause {point}")
+
+
+def _assert_answers(bench, collection):
+    try:  # GetInputList enumerates the sources under the lock that OBS holds while it removes them
+        bench.new_client(timeout=10).get_input_list()
+    except Exception as e:  # noqa: BLE001 - a timeout or a dropped connection: OBS does not answer
+        raise AssertionError(f"GetInputList unanswered during the reload into {collection}: {e!r}") from None
+
+
+def _item_id(bench, scene, source):
+    """The id of `source`'s item in `scene`, once a reload has brought the scene back."""
+    def find():
+        try:
+            return bench.ws.get_scene_item_id(scene, source).scene_item_id
+        except OBSSDKRequestError:  # the collection is still loading
+            return None
+    return wait_until(find, what=f"{source} in {scene}")
+
+
+def _reload_while_destroying(bench, item, collection, gone):
+    """Confirms Duplicate... (item 1) or Rename... (item 2) into `collection` while the destroy of `gone`, a source in
+    own, is in our handler at the worst moment. OBS removes the scene (the only one) and then the inputs, the inputs
+    under its sources lock. Our hooks hold the destroy at the entry of our handler, then OBS's UI thread right after
+    our remove handler of the scene, then let the destroy go on until it sleeps before the twin release, which needs
+    that lock, and only then let OBS remove the inputs. OBS must get to its cleanup (the twin of keep released)
+    while the destroy still sleeps, answer, and bring keep back in own."""
+    begins = {p: log_count(f"bench pause {p} begin") for p in ("source_destroy", "source_remove", "destroy_detach")}
+    keep_released = log_count(KEEP_RELEASED)
+    first_line = len(log().splitlines())
+    scene = bench.ws.get_current_program_scene().scene_name
+    _hold(bench, "source_destroy")
+    # removing the only scene item drops the last reference without a remove signal, so no reconcile of ours
+    # releases the twin first: the destroy finds it
+    bench.ws.remove_scene_item(scene, _item_id(bench, scene, gone))
+    _begun("source_destroy", begins["source_destroy"])
+    _open_collection_dialog(item, collection)
+    _hold(bench, "source_remove")
+    _hold(bench, "destroy_detach")
+    _xdo("key", "Return")
+    _begun("source_remove", begins["source_remove"])  # OBS's UI thread, between its scene loop and its input loop
+    _hold(bench, "source_destroy", 0)
+    _begun("destroy_detach", begins["destroy_detach"])
+    _hold(bench, "source_remove", 0)
+    try:
+        wait_until(lambda: log_count(KEEP_RELEASED) > keep_released, ceiling=10,
+                   what="OBS's cleanup (the twin of keep released) while the destroy sleeps")
+    finally:
+        _hold(bench, "destroy_detach", 0)
+        _assert_answers(bench, collection)
+    wait_until(lambda: "bench pause destroy_detach end" in _window_order(first_line), what="the destroy going on")
+    assert _window_order(first_line) == list(WINDOW), _window_order(first_line)
+    wait_until(lambda: _current_collection(bench) == collection, what=f"collection {collection}")
+    bench.wait_state("keep", "own")
+    assert bench.row(gone) is None
+
+
+def _reload_scenario(bench, own):
+    """Sources keep (shown), gone1 and gone2 (hidden: no mixer entry keeps them alive), all in own with `own`; the
+    collection is duplicated into "dup" while gone1 is destroyed, then renamed to "renamed" while gone2 is."""
+    bench.mute_others("")
+    if own:
+        bench.set_tick(600_000)  # no reconcile by the tick releases a twin first
+    scene = bench.ws.get_current_program_scene().scene_name
+    for name in ("keep", "gone1", "gone2"):
+        item = bench.add_media(name).scene_item_id
+        if name != "keep":
+            bench.ws.set_scene_item_enabled(scene, item, False)
+        if own:
+            wait_until(lambda: bench.set_own(name, -10)["ok"], interval=0.05, what=f"{name} listed")
+            bench.wait_state(name, "own")
+    for item, collection, gone in ((1, "dup", "gone1"), (2, "renamed", "gone2")):
+        if own:
+            _reload_while_destroying(bench, item, collection, gone)
+            continue
+        bench.ws.remove_scene_item(scene, _item_id(bench, scene, gone))
+        _open_collection_dialog(item, collection)
+        _xdo("key", "Return")
+        wait_until(lambda: _current_collection(bench) == collection, what=f"collection {collection}")
+
+
+def test_collection_duplicate_and_rename_while_destroying(bench):
+    """R55: a scene collection duplicated, then renamed, through OBS's menu while sources are in own. OBS reloads the
+    collection without telling plugins first, so the twins are still attached when it removes every scene and then
+    every input, the inputs inside an enumeration that holds its sources lock. Each time a source in own is destroyed
+    on libobs's destruction thread, and our destroy handler is held so that it sleeps before the twin release (which
+    needs that lock) exactly while OBS removes the inputs: a handler of ours that waited there for another one would
+    hang OBS. OBS must finish each reload and answer, keep comes back in own and plays at its level, no source
+    outlives the clearing, and the leak count at exit equals that of the same reloads without the plugin."""
+    bench.stop_obs()
+    bench.reset_config()
+    bench.restart_obs(env={"JBB_NO_PLUGIN": "1"})
+    _reload_scenario(bench, own=False)
+    assert bench.stop_obs() == 0
+    expected = leak_count(log())
+    assert expected is not None
+
+    bench.reset_config()
+    bench.restart_obs()
+    try:
+        _reload_scenario(bench, own=True)
+    finally:
+        for point in ("source_destroy", "source_remove", "destroy_detach"):
+            bench.pause(point, 0)
+    bench.set_tick(2000)
+    bench.wait_monitor(REF_DB - 10)
+    assert bench.stop_obs() == 0
+    text = log()
+    assert "Not all sources were cleared" not in text
+    assert text.count("twin created") == text.count("twin released")
+    assert leak_count(text) == expected, "more leaks than OBS has by itself with the same reloads"
     bench.reset_config()
     bench.restart_obs()
 
