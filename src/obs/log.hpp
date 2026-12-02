@@ -3,6 +3,7 @@
 #include <util/base.h>
 
 #include <cstdarg>
+#include <cstdio>
 
 // All plugin log lines go through here so they carry one prefix.
 #if defined(__GNUC__) || defined(__clang__)
