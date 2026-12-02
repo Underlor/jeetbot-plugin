@@ -1,0 +1,15 @@
+# Works two ways: included from the root project, or configured on its own
+# (cmake -S tests/unit -B build-unit), which needs nothing but a C++17 compiler.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+  cmake_minimum_required(VERSION 3.28...3.30)
+  project(jbm_unit CXX)
+  set(CMAKE_CXX_STANDARD 17)
+  set(CMAKE_CXX_STANDARD_REQUIRED ON)
+  enable_testing()
+  add_subdirectory(../../src/core core)
+endif()
+
+add_executable(jbm_unit main.cpp smoke.cpp)
+target_include_directories(jbm_unit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../deps)
+target_link_libraries(jbm_unit PRIVATE jbm_core)
+add_test(NAME jbm_unit COMMAND jbm_unit)
