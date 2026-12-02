@@ -44,6 +44,7 @@ def drive(mode, seconds):
     stream = stream_name(mode)
     run = {"mode": mode, "seconds": seconds}
     paths, samples = [], []
+    bench.ensure_obs()  # the container's own first start of OBS is over before this run starts it again
     start_run(bench, mode)
     run["obs"] = bench.ws.get_version().obs_version
     run["restarts_to_start_clean"] = ensure_not_latched(stream, restart_fn(bench, mode))
