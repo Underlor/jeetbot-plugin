@@ -20,6 +20,22 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <util/platform.h>
 
+namespace {
+
+// The twin's chunks are stamped this far ahead of now. On OBS 33 a private
+// source's audio is queued for the mix like any source's, although the twin is
+// never mixed, and OBS adds audio buffering for every source, the stream and
+// the recording included, whenever one source's queued audio starts before the
+// mix position; that buffering stays until OBS restarts. OBS treats a stamp
+// within 70 ms of where the previous chunk ended as continuing it and moves it
+// there, so after a short break a chunk stamped now can be moved up to 70 ms
+// into the past. Stamped further ahead than that, it never starts before the
+// mix position. Monitoring reads no timestamp of a source without video, so
+// what is heard does not move.
+constexpr uint64_t kAheadNs = 100000000;
+
+} // namespace
+
 void tap_cb(void *param, obs_source_t *src, const audio_data *ad,
 	    bool /* muted: the level is ours, the source's mute is not */)
 {
@@ -47,7 +63,7 @@ void tap_cb(void *param, obs_source_t *src, const audio_data *ad,
 	out.speakers = oai.speakers;
 	out.format = AUDIO_FORMAT_FLOAT_PLANAR;
 	out.samples_per_sec = oai.samples_per_sec;
-	out.timestamp = now;
+	out.timestamp = now + kAheadNs;
 	obs_source_output_audio(tap->twin_, &out);
 
 	// One writer (this thread), so a plain load and store is enough.
