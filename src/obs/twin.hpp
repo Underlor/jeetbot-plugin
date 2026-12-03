@@ -34,6 +34,7 @@ void twin_register_source_type();
 struct TapStats {
 	uint64_t forwarded;  // chunks passed to the twin
 	uint64_t skipped;    // chunks dropped because forwarding was off
+	uint64_t trimmed;    // chunks dropped because they made up for a break (see tap_cb.cpp)
 	uint64_t max_cb_ns;  // longest callback
 	uint64_t max_gap_ns; // longest gap between two forwarded chunks
 };
@@ -80,9 +81,13 @@ private:
 	std::atomic<bool> forward_{false};
 	std::atomic<uint64_t> forwarded_{0};
 	std::atomic<uint64_t> skipped_{0};
+	std::atomic<uint64_t> trimmed_{0};
 	std::atomic<uint64_t> max_cb_ns_{0};
 	std::atomic<uint64_t> max_gap_ns_{0};
-	uint64_t last_fwd_ns_ = 0; // owned by the audio thread
+	uint64_t last_fwd_ns_ = 0;  // owned by the audio thread, as are the three below
+	uint64_t last_seen_ns_ = 0; // when the last chunk came, forwarded or not
+	uint64_t trim_from_ns_ = 0; // start of the trim window after a break, 0 outside one
+	uint64_t trim_sent_ns_ = 0; // audio forwarded since trim_from_ns_
 };
 
 // Registered with libobs as the capture callback; `tap` is the Tap it was added for.

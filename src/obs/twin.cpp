@@ -139,6 +139,7 @@ TapStats Tap::take_stats()
 	TapStats s;
 	s.forwarded = forwarded_.exchange(0, std::memory_order_relaxed);
 	s.skipped = skipped_.exchange(0, std::memory_order_relaxed);
+	s.trimmed = trimmed_.exchange(0, std::memory_order_relaxed);
 	s.max_cb_ns = max_cb_ns_.exchange(0, std::memory_order_relaxed);
 	s.max_gap_ns = max_gap_ns_.exchange(0, std::memory_order_relaxed);
 	return s;

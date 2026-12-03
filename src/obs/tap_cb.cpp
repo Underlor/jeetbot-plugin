@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs/twin.hpp"
 
 #include <util/platform.h>
+#include <util/util_uint64.h>
 
 namespace {
 
@@ -34,6 +35,17 @@ namespace {
 // what is heard does not move.
 constexpr uint64_t kAheadNs = 100000000;
 
+// When the source's audio stops coming for a while and its producer keeps it queued meanwhile (the browser's audio
+// thread blocked, or OBS stopped while the browser's audio service runs on), the queued chunks come back to back
+// after the break. Monitoring writes whatever it is given and drops nothing: the Pulse stream keeps the extra queued
+// and WASAPI's buffer does too, so a burst like this stays as delay until the monitor is started again. After a
+// break of at least kBreakNs, for kTrimWindowNs, the twin is given no more than the time since the break plus
+// kTrimSlackNs; the rest of the burst is old sound and is dropped. Between breaks nothing is dropped, so a source
+// that delivers in uneven chunks is fed as it comes.
+constexpr uint64_t kBreakNs = 100000000;
+constexpr uint64_t kTrimWindowNs = 1000000000;
+constexpr uint64_t kTrimSlackNs = 30000000;
+
 } // namespace
 
 void tap_cb(void *param, obs_source_t *src, const audio_data *ad,
@@ -45,16 +57,37 @@ void tap_cb(void *param, obs_source_t *src, const audio_data *ad,
 	if (!tap->forward_.load(std::memory_order_relaxed)) {
 		tap->skipped_.fetch_add(1, std::memory_order_relaxed);
 		tap->last_fwd_ns_ = 0;
+		tap->last_seen_ns_ = 0;
 		return;
 	}
 	if (!obs_source_active(src)) {
 		tap->last_fwd_ns_ = 0;
+		tap->last_seen_ns_ = 0;
 		return;
 	}
 
 	obs_audio_info oai;
 	if (!obs_get_audio_info(&oai))
 		return;
+
+	const uint64_t seen = tap->last_seen_ns_;
+	tap->last_seen_ns_ = now;
+	if (seen && now - seen >= kBreakNs) {
+		tap->trim_from_ns_ = now;
+		tap->trim_sent_ns_ = 0;
+	}
+	if (tap->trim_from_ns_) {
+		const uint64_t since = now - tap->trim_from_ns_;
+		const uint64_t chunk = util_mul_div64(ad->frames, 1000000000ULL, oai.samples_per_sec);
+		if (since >= kTrimWindowNs) {
+			tap->trim_from_ns_ = 0;
+		} else if (tap->trim_sent_ns_ && tap->trim_sent_ns_ + chunk > since + kTrimSlackNs) {
+			tap->trimmed_.fetch_add(1, std::memory_order_relaxed);
+			return;
+		} else {
+			tap->trim_sent_ns_ += chunk;
+		}
+	}
 
 	obs_source_audio out = {};
 	for (size_t c = 0; c < MAX_AV_PLANES; c++)

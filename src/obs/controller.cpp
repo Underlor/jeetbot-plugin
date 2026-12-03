@@ -657,8 +657,9 @@ void Controller::log_stats()
 		const TapStats s = kv.second->take_stats();
 		if (!s.forwarded) // a line per playing source: one muted for me or blocked writes none
 			continue;
-		jb_log(LOG_INFO, "stats \"%s\": fwd=%llu skip=%llu max_cb_ms=%.2f max_gap_ms=%.1f", kv.first.c_str(),
-		       static_cast<unsigned long long>(s.forwarded), static_cast<unsigned long long>(s.skipped),
+		jb_log(LOG_INFO, "stats \"%s\": fwd=%llu skip=%llu trim=%llu max_cb_ms=%.2f max_gap_ms=%.1f",
+		       kv.first.c_str(), static_cast<unsigned long long>(s.forwarded),
+		       static_cast<unsigned long long>(s.skipped), static_cast<unsigned long long>(s.trimmed),
 		       double(s.max_cb_ns) / 1e6, double(s.max_gap_ns) / 1e6);
 	}
 }
