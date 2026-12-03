@@ -5,9 +5,10 @@
 # runs); with it, only the `local` ones (timing tests, for a host with nothing else running).
 # Environment: BENCH_PREFIX (container name prefix, default jbb), JBM_BENCH_HOOKS (ON|OFF, default ON), JBM_SANITIZE
 # (ON: the plugin is built with AddressSanitizer and OBS runs with its runtime preloaded; findings land in
-# out/<ver>/asan.*), BENCH_BUILD_ONLY=1 (build the plugin binary, run no tests), BENCH_PREBUILT=1 (use the binary
-# already in out/plugin instead of building one), BENCH_DEST (folder under out/ for the results, default the series),
-# BENCH_CMD (a shell command run in /bench in place of pytest: longrun.py uses it).
+# out/<ver>/asan.*. Anything else, unset included, is a plain run: the preloaded runtime aborts OBS at the first browser
+# source, because libcef frees memory with the libc free), BENCH_BUILD_ONLY=1 (build the plugin binary, run no tests),
+# BENCH_PREBUILT=1 (use the binary already in out/plugin instead of building one), BENCH_DEST (folder under out/ for the
+# results, default the series), BENCH_CMD (a shell command run in /bench in place of pytest: longrun.py uses it).
 set -eu
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(cd "$HERE/../.." && pwd)"
@@ -46,7 +47,7 @@ build_image "$SEL"
 [ -z "${BENCH_BUILD_ONLY:-}" ] || exit 0
 
 IMAGE="jeetbot-bench:$OBS_VERSION"; RUN_ENV=()
-if [ -n "${JBM_SANITIZE:-}" ]; then
+if [ "${JBM_SANITIZE:-OFF}" = ON ]; then
   # the ASan runtime (gcc-13 builds against libasan8) goes into a derived image, and is preloaded into OBS only.
   # LeakSanitizer stays off: OBS leaks by itself, and leaks are covered by the baseline comparison of the fixture. The run
   # goes on past a report (OBS has bugs of its own); tools/scan_asan.sh tells the plugin's reports from the rest.
