@@ -80,6 +80,10 @@ kills it and fails with the name of that file.
   with `JEETBOT_BENCH_IGNORE_CONFLICT=1`.
 - `longrun.py <ver> --hours 3` (`--minutes` for a smoke run, `--sequential` for a host that allows one container): stock
   and OWN in containers of their own; writes `out/longrun-<ver>/longrun.csv`, `summary.txt` and the logs of each mode.
+- `stall_latch.py <ver> [--trials N] [--kinds ...] [--ms 200,400,600]`: the stall reproducer (R34). Stock and OWN in
+  containers of their own; one part is stopped for a while (the whole OBS, the PulseAudio server, a single OBS thread,
+  the browser's audio service or renderer, the whole container, or its CPU quota) and the monitor stream's buffer is
+  read before and 2 s after. Writes `out/stall-<ver>/trials.csv` and `summary.txt`; the kinds are listed in the file.
 - `tools/analyze_tracks.py file.mkv` runs the same click analyzer on any recording.
 
 ## Rules for tests
