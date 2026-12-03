@@ -36,7 +36,7 @@ namespace {
 constexpr uint64_t kAheadNs = 100000000;
 
 // When the source's audio stops coming for a while and its producer keeps it queued meanwhile (the browser's audio
-// thread blocked, or OBS stopped while the browser's audio service runs on), the queued chunks come back to back
+// thread held up, or OBS stopped while the browser's audio service runs on), the queued chunks come back to back
 // after the break. Monitoring writes whatever it is given and drops nothing: the Pulse stream keeps the extra queued
 // and WASAPI's buffer does too, so a burst like this stays as delay until the monitor is started again. After a
 // break of at least kBreakNs, for kTrimWindowNs, the twin is given no more than the time since the break plus
