@@ -346,11 +346,11 @@ class Bench:
         return self.bench_req("monitor_resync")
 
     # ---- scene helpers -----------------------------------------------------------------------------------------
-    def add_media(self, name="media", scene="bench", client=None):
+    def add_media(self, name="media", scene="bench", client=None, file="sine1k.wav"):
         """Looped sine source (1 kHz, -12 dBFS), monitoring off, fader 0 dB. -> the create_input response."""
         ws = client or self.ws
         r = ws.create_input(scene, name, "ffmpeg_source",
-                            {"local_file": f"{ASSETS}/sine1k.wav", "looping": True, "close_when_inactive": False,
+                            {"local_file": f"{ASSETS}/{file}", "looping": True, "close_when_inactive": False,
                              "is_local_file": True}, True)
         ws.set_input_audio_monitor_type(name, "OBS_MONITORING_TYPE_NONE")
         self.warm = True

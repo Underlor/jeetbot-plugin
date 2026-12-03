@@ -1,7 +1,8 @@
 """Hints, the log, the resync and the stall report (R34, R47, R50)."""
 import re
+import time
 
-from lib.obsbench import REF_DB, TOL, freeze_obs, log, wait_until
+from lib.obsbench import REF_DB, TOL, freeze_obs, log, log_lines, wait_until
 from saved import assert_level, edit_collection, play_own
 
 
@@ -50,6 +51,29 @@ def test_resync_restores_level(bench):
             wait_until(back, ceiling=60, interval=0, what=f"the level after resync {i}")
     finally:
         bench.set_tick(2000)
+
+
+def test_short_break_adds_no_buffering(bench):
+    """R47: a short break in what the twin is given leaves the stream untouched: OBS adds no audio buffering. On
+    Windows the refresh button makes such a break while the device reopens; here mute for me off and on makes it.
+    OBS 33 queues the twin's audio for the mix. When the queue had run dry over a break of about three audio ticks, a
+    chunk stamped at its arrival was moved back to where the previous one ended, behind the mix, and OBS buffered every
+    source from then on. The source plays packets of one tick, so a break of 56-64 ms skips three of them, and a long
+    break before each short one leaves the twin's queue at its shortest."""
+    bench.add_media(file="sine1k_tick.mkv")
+    play_own(bench, db=-10, add=False)
+
+    def mute(on):
+        assert bench.bench_req("monitor_set_source", {"source": "media", "state": "own", "muted": on})["ok"]
+    for short_ms in [56, 60, 64] * 3:
+        for ms in (150, short_ms):
+            mute(True)
+            time.sleep(ms / 1000)
+            mute(False)
+            time.sleep(0.1)
+        time.sleep(0.4)
+    assert log_lines(r"audio buffering.*\(Jeetbot\)") == []
+    bench.wait_monitor(REF_DB - 10)
 
 
 def test_gap_is_reported(bench):
