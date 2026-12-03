@@ -73,6 +73,6 @@ fi
 
 docker exec "$NAME" bash -c 'echo stop > /tmp/obsctl' > /dev/null 2>&1 || true
 docker cp "$NAME:/tmp/junit.xml" "$DEST/" 2> /dev/null || true
-docker exec "$NAME" bash -c 'mkdir -p /tmp/shots; cp /tmp/obs.log* /tmp/asan.* /tmp/shots/ 2>/dev/null; true' > /dev/null 2>&1 || true
+docker exec "$NAME" bash -c 'mkdir -p /tmp/shots; cp /tmp/obs.log* /tmp/asan.* /tmp/pulse.log /tmp/shots/ 2>/dev/null; true' > /dev/null 2>&1 || true
 docker cp "$NAME:/tmp/shots/." "$DEST/" 2> /dev/null || true
 exit $rc

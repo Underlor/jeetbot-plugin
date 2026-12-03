@@ -26,7 +26,7 @@ python3 /opt/bench/select_collection.py "$CONFIG" bench
 sed -i "s/__OBS_WS_PASSWORD__/${OBS_WS_PASSWORD:-bench}/" "$CONFIG/plugin_config/obs-websocket/config.json"
 Xvfb :99 -screen 0 1920x1080x24 -nolisten tcp &
 until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.2; done
-pulseaudio --daemonize=yes --exit-idle-time=-1 --log-target=file:/tmp/pulse.log \
+pulseaudio --daemonize=yes --exit-idle-time=-1 --log-level=info --log-target=file:/tmp/pulse.log \
   --load="module-null-sink sink_name=mon rate=48000 channels=2 sink_properties=device.description=Monitor" \
   --load="module-null-sink sink_name=mon2 rate=48000 channels=2 sink_properties=device.description=Monitor2" \
   --load="module-native-protocol-unix"

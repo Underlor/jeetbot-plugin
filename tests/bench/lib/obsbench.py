@@ -154,6 +154,34 @@ def freeze_pulse(ms):
     pkill("CONT", "pulseaudio")
 
 
+def pulse_problem():
+    """None when the PulseAudio server answers and has the monitoring sink, else the text that says what is wrong: the
+    server is never restarted here, whoever killed it has to show."""
+    try:
+        info = subprocess.run(["pactl", "info"], capture_output=True, text=True, timeout=5)
+        ok = info.returncode == 0
+        why = info.stderr.strip()
+    except subprocess.TimeoutExpired:
+        ok, why = False, "pactl info timed out after 5 s (server hung?)"
+    if ok:
+        try:
+            sinks = subprocess.run(["pactl", "list", "short", "sinks"], capture_output=True, text=True, timeout=5)
+        except subprocess.TimeoutExpired:
+            ok, why = False, "pactl list sinks timed out after 5 s (server hung?)"
+        else:
+            if MONITOR_SINK in [ln.split("\t")[1] for ln in sinks.stdout.splitlines() if "\t" in ln]:
+                return None
+            why = f"sink {MONITOR_SINK} is missing: {sinks.stdout.strip()!r}"
+    procs = subprocess.run(["pgrep", "-a", "pulseaudio"], capture_output=True, text=True).stdout.strip()
+    try:
+        with open("/tmp/pulse.log", errors="replace") as f:
+            tail = "".join(f.readlines()[-30:])
+    except OSError:
+        tail = "(no /tmp/pulse.log)"
+    return (f"PulseAudio server not answering: {why}\npgrep -a pulseaudio: {procs or '(no process)'}\n"
+            f"tail of pulse.log:\n{tail}")
+
+
 def log():
     try:
         with open(OBS_LOG, errors="replace") as f:

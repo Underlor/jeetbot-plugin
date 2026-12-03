@@ -23,9 +23,13 @@ def bench():
 def obs(bench):
     """OBS on the pristine seeded collection for each test. After the test OBS is quit with SIGINT and the log is
     checked: the asserts every test shares."""
+    problem = obsbench.pulse_problem()
+    assert problem is None, f"before the test: {problem}"
     bench.reset_config()
     bench.ensure_obs()
     yield bench
+    problem = obsbench.pulse_problem()
+    assert problem is None, f"during or at the end of this test: {problem}"
     exit_code = bench.stop_obs() if obsbench.obs_running() else None
     check_log(bench, exit_code)
 
