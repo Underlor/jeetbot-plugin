@@ -106,8 +106,8 @@ def test_resync_cures_latch(bench):
 
 
 def test_stall_then_resync(bench):
-    """R34, R47: a 0.5 s stop of OBS leaves a delay in stock monitoring too; the twin is not worse than stock, and the
-    resync takes the twin's delay away without touching the recording."""
+    """R34, R47: a 0.5 s stop of OBS leaves a delay in stock monitoring; the twin is not worse than stock (it trims the
+    burst after the stop), and a resync leaves the recording untouched."""
     after = {}
     for mode in ("stock", "own"):
         start_clean(bench, mode)
