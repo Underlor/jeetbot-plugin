@@ -36,8 +36,8 @@
             "bundleId": "io.github.underlor.jeetbot"
         }
     },
-    "name": "jeetbot",
-    "displayName": "Jeetbot",
+    "name": "jeetbot-probe",
+    "displayName": "Jeetbot probe",
     "version": "0.1.0",
     "author": "Underlor",
     "website": "https://github.com/Underlor/jeetbot-plugin",

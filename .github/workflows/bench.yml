@@ -1,11 +1,6 @@
 name: Bench
 run-name: Bench ${{ github.ref_name }}
 on:
-  push:
-    branches: ['**']
-    paths-ignore: ['**.md', 'docs/**']
-  pull_request:
-    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 permissions:
   contents: read
