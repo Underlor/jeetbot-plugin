@@ -19,6 +19,7 @@ CONFIG = os.path.expanduser("~/.config/obs-studio")
 ASSETS = "/opt/bench-assets"
 OBS_LOG = "/tmp/obs.log"
 OBS_EXIT = "/tmp/obs.exit"
+OBS_CRASH = "/tmp/obs.crash"  # the stack libcrashstack.so writes when OBS dies from a signal (entry.sh)
 CTL = "/tmp/obsctl"
 EVIDENCE_DIR = "/tmp/shots"  # copied next to the OBS logs by run.sh
 SEED = "/tmp/bench-seed.json"
@@ -185,6 +186,16 @@ def pulse_problem():
 def log():
     try:
         with open(OBS_LOG, errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
+def crash_report():
+    """What libcrashstack.so wrote when the current OBS start died from a signal (signal, fault address, the faulting
+    thread's stack), "" when it wrote nothing."""
+    try:
+        with open(OBS_CRASH, errors="replace") as f:
             return f.read()
     except OSError:
         return ""

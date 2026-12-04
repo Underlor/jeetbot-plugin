@@ -64,6 +64,16 @@ When OBS does not quit within 60 s of the SIGINT, the fixture saves the stacks o
 `--cap-add SYS_PTRACE` in `run.sh`) and `wchan`/`stat` of every thread to `exit-hang-<test>.txt` next to `obs.log`, then
 kills it and fails with the name of that file.
 
+When OBS dies from SIGSEGV, SIGFPE, SIGBUS, SIGILL or SIGABRT, `libcrashstack.so` (`crashstack.c`, built in the image and
+preloaded into OBS by `run.sh` in a plain run) writes the signal, `si_code`, the fault address, the faulting thread and
+its stack to `/tmp/obs.crash` and to the OBS log, then lets OBS die from the same signal, so the exit status stays
+128 + signal. Each frame is `module+offset`, with the exported symbol when there is one; `addr2line -f -e <module>
+<offset>` names a frame of the plugin, OBS's own modules need OBS's debug symbols. The file is numbered like the log
+(`obs.crash.<n>` belongs to `obs.log.<n>`) and copied with it; the fixture's message for a nonzero exit carries it. The
+handlers are installed before `main`, so a handler installed later for the same signal replaces them: OBS 32 and newer
+install one for SIGABRT, OBS 31 none of the five (CEF none either). The ASan run does not preload it: ASan reports these
+signals itself, in `asan.*`.
+
 ## Lifecycle tests
 
 - `test_persistence.py`: what is saved with the collection and what a restart or a kill brings back.

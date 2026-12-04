@@ -2,6 +2,12 @@
 # (shipped in the .deb) and the Python the tests need. Build context: tests/bench. Built by run.sh with the versions
 # pinned in versions.sh.
 ARG UBUNTU=24.04
+# The crash report preloaded into OBS (crashstack.c), built against the libc of the image it runs in.
+FROM ubuntu:${UBUNTU} AS crashstack
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+COPY crashstack.c /src/
+RUN gcc -shared -fPIC -O2 -g -Wall -o /libcrashstack.so /src/crashstack.c
+
 FROM ubuntu:${UBUNTU}
 ARG OBS_DEB_URL
 ARG OBS_DEB_SHA256
@@ -24,6 +30,7 @@ RUN useradd -m -s /bin/bash -G audio obs
 COPY assets /opt/bench-assets
 COPY config /opt/bench-config
 COPY mkprofile.sh entry.sh select_collection.py /opt/bench/
+COPY --from=crashstack /libcrashstack.so /opt/bench/
 RUN python3 /opt/bench-assets/gen_signals.py /opt/bench-assets && chown -R obs:obs /opt/bench-assets
 USER obs
 ENV HOME=/home/obs DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb XDG_RUNTIME_DIR=/tmp/xdg

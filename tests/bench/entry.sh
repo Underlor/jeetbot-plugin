@@ -6,8 +6,10 @@
 #   stop                    SIGINT, the clean quit (SIGTERM kills OBS without a leak report)
 #   kill                    SIGKILL
 # State: /tmp/obs.log (log of the current start, earlier ones are /tmp/obs.log.<n>), /tmp/obs.exit (exit status of the
-# last start, removed while OBS runs).
-# BENCH_OBS_LD_PRELOAD, when set, is preloaded into OBS only (the AddressSanitizer runtime of the sanitizer job).
+# last start, removed while OBS runs), /tmp/obs.crash (the stack libcrashstack.so writes when OBS dies from a signal,
+# numbered like the log).
+# BENCH_OBS_LD_PRELOAD, when set, is preloaded into OBS only: /opt/bench/libcrashstack.so in a plain run, the
+# AddressSanitizer runtime in the sanitizer job.
 set -u
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 CONFIG="$HOME/.config/obs-studio"; mkdir -p "$CONFIG"
@@ -50,8 +52,9 @@ start_obs() {
     for p in /plugins/*; do [ -e "$p" ] && ln -sfn "$p" "$CONFIG/plugins/$(basename "$p")"; done
   fi
   [ -e /tmp/obs.log ] && mv /tmp/obs.log "/tmp/obs.log.$((GEN - 1))"
+  [ -e /tmp/obs.crash ] && mv /tmp/obs.crash "/tmp/obs.crash.$((GEN - 1))"
   (
-    env ${BENCH_OBS_LD_PRELOAD:+LD_PRELOAD=$BENCH_OBS_LD_PRELOAD} "$@" obs --disable-shutdown-check --disable-missing-files-check --multi --minimize-to-tray \
+    env ${BENCH_OBS_LD_PRELOAD:+LD_PRELOAD=$BENCH_OBS_LD_PRELOAD} BENCH_CRASH_FILE=/tmp/obs.crash "$@" obs --disable-shutdown-check --disable-missing-files-check --multi --minimize-to-tray \
       --websocket_port 4455 --websocket_password "${OBS_WS_PASSWORD:-bench}" > /tmp/obs.log 2>&1
     echo $? > /tmp/obs.exit
   ) &

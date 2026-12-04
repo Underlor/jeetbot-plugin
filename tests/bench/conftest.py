@@ -45,7 +45,7 @@ def check_log(bench, exit_code):
             raise AssertionError(f"audio buffering caused by a twin: {ln}")
         assert not ln.startswith("error: [jeetbot]"), ln
     if not bench.killed:
-        assert exit_code == 0, f"OBS exit code {exit_code} after SIGINT"
+        assert exit_code == 0, f"OBS exit code {exit_code} after SIGINT\n{obsbench.crash_report()}".rstrip()
         assert leak_count(text) == bench.baseline_leaks(), "memory leaks differ from the run without the plugin"
 
 

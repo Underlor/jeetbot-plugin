@@ -5,8 +5,9 @@
 # runs); with it, only the `local` ones (timing tests, for a host with nothing else running).
 # Environment: BENCH_PREFIX (container name prefix, default jbb), JBM_BENCH_HOOKS (ON|OFF, default ON), JBM_SANITIZE
 # (ON: the plugin is built with AddressSanitizer and OBS runs with its runtime preloaded; findings land in
-# out/<ver>/asan.*. Anything else, unset included, is a plain run: the preloaded runtime aborts OBS at the first browser
-# source, because libcef frees memory with the libc free), BENCH_BUILD_ONLY=1 (build the plugin binary, run no tests),
+# out/<ver>/asan.*. Anything else, unset included, is a plain run, with libcrashstack.so preloaded into OBS: the stack of
+# a crash lands in out/<ver>/obs.crash*. The ASan runtime would abort a plain run at the first browser source, because
+# libcef frees memory with the libc free), BENCH_BUILD_ONLY=1 (build the plugin binary, run no tests),
 # BENCH_PREBUILT=1 (use the binary already in out/plugin instead of building one), BENCH_DEST (folder under out/ for the
 # results, default the series), BENCH_CMD (a shell command run in /bench in place of pytest: longrun.py uses it).
 set -eu
@@ -46,7 +47,10 @@ build_image "$SEL"
 
 [ -z "${BENCH_BUILD_ONLY:-}" ] || exit 0
 
-IMAGE="jeetbot-bench:$OBS_VERSION"; RUN_ENV=()
+# A plain run preloads the crash report (crashstack.c). The ASan run does not: ASan handles SIGSEGV, SIGBUS and SIGFPE
+# itself, before any constructor runs, and with handle_abort and handle_sigill also SIGABRT and SIGILL; its report, with
+# the stack of the faulting thread, lands in asan.*.
+IMAGE="jeetbot-bench:$OBS_VERSION"; RUN_ENV=(-e BENCH_OBS_LD_PRELOAD=/opt/bench/libcrashstack.so)
 if [ "${JBM_SANITIZE:-OFF}" = ON ]; then
   # the ASan runtime (gcc-13 builds against libasan8) goes into a derived image, and is preloaded into OBS only.
   # LeakSanitizer stays off: OBS leaks by itself, and leaks are covered by the baseline comparison of the fixture. The run
@@ -54,7 +58,7 @@ if [ "${JBM_SANITIZE:-OFF}" = ON ]; then
   printf 'FROM jeetbot-bench:%s\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends libasan8 && rm -rf /var/lib/apt/lists/*\nUSER obs\n' \
     "$OBS_VERSION" | docker build -q -t "jeetbot-bench-asan:$OBS_VERSION" - > /dev/null
   IMAGE="jeetbot-bench-asan:$OBS_VERSION"
-  RUN_ENV=(-e BENCH_OBS_LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libasan.so.8 -e ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:fast_unwind_on_malloc=0:fast_unwind_on_fatal=0:log_path=/tmp/asan)
+  RUN_ENV=(-e BENCH_OBS_LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libasan.so.8 -e ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:fast_unwind_on_malloc=0:fast_unwind_on_fatal=0:handle_abort=1:handle_sigill=1:log_path=/tmp/asan)
 fi
 
 NAME="$PREFIX-$SEL-$$"
@@ -73,6 +77,6 @@ fi
 
 docker exec "$NAME" bash -c 'echo stop > /tmp/obsctl' > /dev/null 2>&1 || true
 docker cp "$NAME:/tmp/junit.xml" "$DEST/" 2> /dev/null || true
-docker exec "$NAME" bash -c 'mkdir -p /tmp/shots; cp /tmp/obs.log* /tmp/asan.* /tmp/pulse.log /tmp/shots/ 2>/dev/null; true' > /dev/null 2>&1 || true
+docker exec "$NAME" bash -c 'mkdir -p /tmp/shots; cp /tmp/obs.log* /tmp/obs.crash* /tmp/asan.* /tmp/pulse.log /tmp/shots/ 2>/dev/null; true' > /dev/null 2>&1 || true
 docker cp "$NAME:/tmp/shots/." "$DEST/" 2> /dev/null || true
 exit $rc
