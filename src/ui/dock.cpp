@@ -34,7 +34,8 @@
 namespace {
 
 constexpr const char *kDockId = "jeetbot_monitor_dock";
-constexpr const char *kGuideUrl = "https://github.com/Underlor/jeetbot-plugin#readme";
+constexpr const char *kGuideUrl = "https://github.com/Underlor/jeetbot-plugin/blob/master/docs/guide-ru.md";
+constexpr const char *kManualFixAnchor = "#как-настроить-вручную";
 
 // The summary line of the block. A click, Space or Enter calls on_click; Tab reaches it (a click does not focus it)
 // and a faint background shows where the focus is. Its accessible name is its text.
@@ -92,9 +93,9 @@ QString count_text(const std::string &prefix, int n)
 	return jb_tr((prefix + suffix[plural_index(n)]).c_str()).arg(n);
 }
 
-void open_guide()
+void open_guide(const char *anchor = "")
 {
-	QDesktopServices::openUrl(QUrl(QString::fromUtf8(kGuideUrl)));
+	QDesktopServices::openUrl(QUrl(QString::fromUtf8(kGuideUrl) + QString::fromUtf8(anchor)));
 }
 
 // Index at which a source of this name goes among the existing rows, so that the list stays sorted by name
@@ -252,8 +253,8 @@ void MonitorDock::build_routing()
 	yes_ = button("Routing.Yes", [](Router &r) { r.answer(true); });
 	no_ = button("Routing.No", [](Router &r) { r.answer(false); });
 	undo_ = button("Routing.Undo", [](Router &r) { r.undo(); });
-	more_ = button("Routing.More", [](Router &) { open_guide(); });
-	howto_ = button("Routing.HowTo", [](Router &) { open_guide(); });
+	more_ = button("Routing.More", [](Router &) { open_guide(kManualFixAnchor); });
+	howto_ = button("Routing.HowTo", [](Router &) { open_guide(kManualFixAnchor); });
 	col->addLayout(buttons);
 
 	routing_warn_ = new QLabel;
