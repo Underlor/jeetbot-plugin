@@ -1,0 +1,472 @@
+#include "doctest.h"
+
+#include "core/conflict.hpp"
+#include "core/routing.hpp"
+#include "core/state.hpp"
+
+#include <map>
+#include <string>
+#include <utility>
+#include <vector>
+
+using namespace jbm;
+
+namespace {
+const MonKey kMon{"{headphones}", ""};
+const InputKey kDesktop{"uuid-desktop", "wasapi_output_capture", "default", "{headphones}"};
+const InputKey kMic{"uuid-mic", "wasapi_input_capture", "{sonar-stream}", ""};
+const InputKey kGame{"uuid-game", "wasapi_process_output_capture", "game.exe", ""};
+
+ResultStore store_with(std::vector<std::pair<InputKey, InputClass>> results, const MonKey &mon = kMon)
+{
+	ResultStore s;
+	for (auto &[in, cls] : results)
+		s.put({mon, in, cls});
+	return s;
+}
+
+Capture live(DeviceMatch m, bool heard = false)
+{
+	Capture c{m, true, false, 1.0f};
+	c.heard = heard;
+	return c;
+}
+
+CheckFacts on(CheckEvent e)
+{
+	CheckFacts f;
+	f.event = e;
+	return f;
+}
+
+// A profile as the config file holds it: (section, key) -> value.
+using Profile = std::map<std::pair<std::string, std::string>, std::string>;
+
+void write_ops(Profile &p, const std::vector<ConfigOp> &ops)
+{
+	for (const ConfigOp &op : ops) {
+		if (op.kind == ConfigOp::Set)
+			p[{op.section, op.key}] = op.value;
+		else
+			p.erase({op.section, op.key});
+	}
+}
+
+std::string get(const Profile &p, const char *section, const char *key)
+{
+	auto it = p.find({section, key});
+	return it == p.end() ? "" : it->second;
+}
+
+// What the plugin reads back from the profile.
+RouteRecord record_of(const Profile &p)
+{
+	RouteRecord r;
+	r.from_name = get(p, kRecordSection, kFromNameKey);
+	r.from_id = get(p, kRecordSection, kFromIdKey);
+	r.had_name = get(p, kRecordSection, kFromHadNameKey) == "true";
+	r.had_id = get(p, kRecordSection, kFromHadIdKey) == "true";
+	r.to_id = get(p, kRecordSection, kToIdKey);
+	return r;
+}
+
+// "Enable" from a profile whose monitoring device in libobs is (name, id), then "Undo".
+Profile route_and_undo(const Profile &before, const std::string &name, const std::string &id, const Endpoint &to)
+{
+	AudioSnapshot snap{name, id, before.count({kAudioSection, kMonNameKey}) > 0,
+			   before.count({kAudioSection, kMonIdKey}) > 0};
+	Profile p = before;
+	write_ops(p, plan_route_write(snap, to));
+	CHECK(get(p, kAudioSection, kMonIdKey) == to.id);
+	CHECK(record_valid(to.id, record_of(p)));
+	write_ops(p, plan_undo(record_of(p), to.id));
+	return p;
+}
+
+std::vector<std::string> ids(const std::vector<Candidate> &c)
+{
+	std::vector<std::string> out;
+	for (const Candidate &x : c)
+		out.push_back(x.id);
+	return out;
+}
+} // namespace
+
+// ── leak set ─────────────────────────────────────────────────────────────────────────────────────────────────────
+
+TEST_CASE("R31 union_never_clears_id_match")
+{
+	// A clean measurement of Desktop Audio must not unblock a capture whose device id is the monitoring device.
+	const ResultStore s = store_with({{kDesktop, InputClass::Clean}});
+	const auto set = leak_set({kDesktop.uuid}, s, kMon, {kDesktop});
+	CHECK(set.count(kDesktop.uuid) == 1);
+	CHECK(conflict_active({live(DeviceMatch::Yes, false)}));
+	CHECK(conflict_active({live(DeviceMatch::Unknown, false)}));
+}
+
+TEST_CASE("R14 R31 measured_input_blocks_and_hides")
+{
+	// Mic/Aux on a mixer's stream device: no id shows it, the check does. It blocks OWN and is not listed.
+	const ResultStore s = store_with({{kMic, InputClass::Hears}, {kGame, InputClass::Clean}});
+	const auto set = leak_set({}, s, kMon, {kMic, kGame});
+	CHECK(set == std::set<std::string>{kMic.uuid});
+
+	CHECK(conflict_active({live(DeviceMatch::No, true)}));
+	CHECK_FALSE(conflict_active({live(DeviceMatch::No, false)}));
+
+	SourceFacts mic;
+	mic.is_audio_input = true;
+	mic.audio_active = true;
+	mic.feedback_capture = set.count(kMic.uuid) > 0;
+	mic.s.mode = Mode::Own;
+	const Decision hidden = decide(mic);
+	CHECK(hidden.row == RowState::Hidden);
+	CHECK_FALSE(hidden.attach);
+
+	SourceFacts music;
+	music.is_audio_input = true;
+	music.audio_active = true;
+	music.s.mode = Mode::Own;
+	music.s.has_db = true;
+	music.s.db = -12.0f;
+	music.conflict = conflict_active({live(DeviceMatch::No, true)});
+	const Decision d = decide(music);
+	CHECK(d.row == RowState::OwnBlocked);
+	CHECK_FALSE(d.forward);
+}
+
+TEST_CASE("R59 noisy_input_falls_back_to_id_rule")
+{
+	// A noisy or unchecked input is decided by its device id alone: neither a leak nor cleared by the check.
+	const ResultStore s = store_with({{kMic, InputClass::Noisy}, {kDesktop, InputClass::Noisy}});
+	CHECK(leak_set({}, s, kMon, {kMic, kGame}).empty());
+	CHECK(leak_set({kDesktop.uuid}, s, kMon, {kDesktop, kMic}) == std::set<std::string>{kDesktop.uuid});
+	CHECK(leak_set({}, ResultStore{}, kMon, {kMic}).empty());
+	CHECK(leak_set({}, store_with({{kMic, InputClass::Silent}}), kMon, {kMic}).empty());
+}
+
+TEST_CASE("R32 R60 measured_member_leaves_when_its_key_changes_or_it_is_muted")
+{
+	const ResultStore s = store_with({{kMic, InputClass::Hears}});
+	// its device changed: the stored result no longer counts
+	InputKey moved = kMic;
+	moved.device_or_window = "{usb-mic}";
+	CHECK(leak_set({}, s, kMon, {moved}).empty());
+	// monitoring moved, or the Windows default changed under a "default" monitoring id
+	CHECK(leak_set({}, s, MonKey{"{headset}", ""}, {kMic}).empty());
+	const ResultStore d = store_with({{kMic, InputClass::Hears}}, MonKey{"default", "{a}"});
+	CHECK(leak_set({}, d, MonKey{"default", "{a}"}, {kMic}).size() == 1);
+	CHECK(leak_set({}, d, MonKey{"default", "{b}"}, {kMic}).empty());
+	// a muted or silenced member ends the conflict
+	Capture muted = live(DeviceMatch::No, true);
+	muted.muted = true;
+	CHECK_FALSE(conflict_active({muted}));
+	Capture zero = live(DeviceMatch::No, true);
+	zero.mul = 0.0f;
+	CHECK_FALSE(conflict_active({zero}));
+}
+
+TEST_CASE("R56 result_store_keeps_64_newest_and_round_trips")
+{
+	ResultStore s;
+	for (int i = 0; i < 70; i++)
+		s.put({kMon, InputKey{"uuid-" + std::to_string(i), "k", "d", ""}, InputClass::Clean});
+	REQUIRE(s.to_list().size() == ResultStore::kMax);
+	CHECK(s.find(kMon, InputKey{"uuid-5", "k", "d", ""}) == nullptr);
+	CHECK(s.find(kMon, InputKey{"uuid-6", "k", "d", ""}) != nullptr);
+	// a new result for the same keys replaces the old one and becomes the newest
+	s.put({kMon, InputKey{"uuid-6", "k", "d", ""}, InputClass::Hears});
+	CHECK(s.to_list().size() == ResultStore::kMax);
+	CHECK(s.to_list().back().cls == InputClass::Hears);
+	CHECK(s.find(kMon, InputKey{"uuid-6", "k", "d", ""})->cls == InputClass::Hears);
+
+	const ResultStore back = ResultStore::from_list(s.to_list());
+	REQUIRE(back.to_list().size() == s.to_list().size());
+	for (size_t i = 0; i < s.to_list().size(); i++) {
+		CHECK(back.to_list()[i].input == s.to_list()[i].input);
+		CHECK(back.to_list()[i].cls == s.to_list()[i].cls);
+	}
+	// a longer list than the store holds keeps its newest entries
+	std::vector<StoredResult> long_list(s.to_list());
+	long_list.insert(long_list.begin(), {kMon, InputKey{"uuid-old", "k", "d", ""}, InputClass::Clean});
+	CHECK(ResultStore::from_list(long_list).find(kMon, InputKey{"uuid-old", "k", "d", ""}) == nullptr);
+}
+
+// ── when a check runs ────────────────────────────────────────────────────────────────────────────────────────────
+
+TEST_CASE("R56 no_trigger_but_buttons")
+{
+	// No test sound without a click: every other event yields nothing, whatever else is true.
+	for (CheckEvent e : {CheckEvent::ObsStarted, CheckEvent::EarClicked, CheckEvent::OutputStopped,
+			     CheckEvent::CaptureSetChanged, CheckEvent::MonitoringDeviceChanged, CheckEvent::Tick}) {
+		for (int bits = 0; bits < 32; bits++) {
+			CheckFacts f = on(e);
+			f.streaming = bits & 1;
+			f.recording = bits & 2;
+			f.replay_buffer = bits & 4;
+			f.other_output = bits & 8;
+			f.test_running = bits & 16;
+			CHECK(check_request(f).kind == CheckRequest::Nothing);
+		}
+	}
+}
+
+TEST_CASE("R56 R57 check_request table")
+{
+	struct Row {
+		CheckEvent event;
+		bool stream, rec, replay, other, running;
+		CheckRequest::Kind kind;
+		OutputKind output;
+	};
+	const auto Check = CheckEvent::CheckClicked, Enable = CheckEvent::EnableClicked;
+	const auto Run = CheckRequest::Run, Blocked = CheckRequest::Blocked, Nothing = CheckRequest::Nothing;
+	const Row rows[] = {
+		{Check, false, false, false, false, false, Run, OutputKind::None},
+		{Enable, false, false, false, false, false, Run, OutputKind::None},
+		{Check, true, false, false, false, false, Blocked, OutputKind::Stream},
+		{Check, false, true, false, false, false, Blocked, OutputKind::Recording},
+		{Check, false, false, true, false, false, Blocked, OutputKind::ReplayBuffer},
+		{Check, false, false, false, true, false, Blocked, OutputKind::Other},
+		{Enable, false, false, true, false, false, Blocked, OutputKind::ReplayBuffer},
+		{Enable, true, true, true, true, false, Blocked, OutputKind::Stream},
+		{Check, false, true, true, false, false, Blocked, OutputKind::Recording},
+		{Check, false, false, true, true, false, Blocked, OutputKind::ReplayBuffer},
+		{Check, false, false, false, false, true, Nothing, OutputKind::None},
+		{Enable, false, false, false, false, true, Nothing, OutputKind::None},
+		{Check, true, false, false, false, true, Nothing, OutputKind::None},
+	};
+	for (const Row &r : rows) {
+		CheckFacts f = on(r.event);
+		f.streaming = r.stream;
+		f.recording = r.rec;
+		f.replay_buffer = r.replay;
+		f.other_output = r.other;
+		f.test_running = r.running;
+		INFO("stream " << r.stream << " rec " << r.rec << " replay " << r.replay << " other " << r.other
+			       << " running " << r.running);
+		const CheckRequest q = check_request(f);
+		CHECK(q.kind == r.kind);
+		CHECK(q.output == r.output);
+	}
+}
+
+TEST_CASE("R60 hint_needed table")
+{
+	// One row per combination. The hint appears after a change, or at OBS start with a mixer while a source is
+	// armed; never while an audio output is active, and not after a check.
+	for (int bits = 0; bits < 32; bits++) {
+		HintFacts f;
+		f.result_dropped = bits & 1;
+		f.started_with_mixer = bits & 2;
+		f.any_own_armed = bits & 4;
+		f.output_active = bits & 8;
+		f.checked_since = bits & 16;
+		const bool expected = !f.output_active && !f.checked_since &&
+				      (f.result_dropped || (f.started_with_mixer && f.any_own_armed));
+		INFO("dropped " << f.result_dropped << " mixer " << f.started_with_mixer << " own " << f.any_own_armed
+				<< " output " << f.output_active << " checked " << f.checked_since);
+		CHECK(hint_needed(f) == expected);
+	}
+	// spelled out: a mixer alone, with nothing armed, is no reason
+	CHECK_FALSE(hint_needed({false, true, false, false, false}));
+	CHECK(hint_needed({true, false, false, false, false}));
+	CHECK_FALSE(hint_needed({true, false, false, true, false}));
+}
+
+// ── ears probes ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+TEST_CASE("R69 probe_never_on_monitoring_device")
+{
+	// A probe on the monitoring device would take OBS's deduplication slot from Desktop Audio.
+	CHECK_FALSE(probe_allowed("default", "{m}", ""));
+	CHECK_FALSE(probe_allowed("default", "default", "{m}"));
+	CHECK_FALSE(probe_allowed("", "{m}", ""));
+	CHECK_FALSE(probe_allowed("{m}", "{m}", ""));
+	CHECK_FALSE(probe_allowed("{m}", "{m}", "{m}"));
+	CHECK_FALSE(probe_allowed("{m}", "default", "{m}"));
+	CHECK_FALSE(probe_allowed("{x}", "default", "")); // the default endpoint is not known: no probe at all
+	CHECK(probe_allowed("{x}", "default", "{m}"));
+	CHECK(probe_allowed("{x}", "{m}", ""));
+	CHECK(probe_allowed("{x}", "{m}", "{x}")); // the default endpoint, while monitoring is an explicit other one
+}
+
+// ── candidates ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+TEST_CASE("R61 R62 rank_sonar_like")
+{
+	// Monitoring on the mixer's virtual Gaming device; the mixer renders it into the headset, which the ears probe
+	// saw. Mic/Aux records the mixer's stream device.
+	RouteFacts f;
+	f.endpoints = {{"SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)", "{gaming}"},
+		       {"SteelSeries Sonar - Chat (SteelSeries Sonar Virtual Audio Device)", "{chat}"},
+		       {"Headphones (Arctis 7)", "{arctis}"},
+		       {"Speakers (Realtek(R) Audio)", "{realtek}"}};
+	f.mon_id = "{gaming}";
+	f.default_id = "{gaming}";
+	f.ears = {{"{realtek}", -45.0f}, {"{arctis}", -2.0f}};
+	const auto c = rank_candidates(f);
+	REQUIRE(c.size() == 1);
+	CHECK(c[0].id == "{arctis}");
+	CHECK(c[0].why == Candidate::Ears);
+	CHECK_FALSE(c[0].ask());
+	// the other Sonar device is the same product but virtual: never asked about
+	for (const Candidate &x : c)
+		CHECK(x.id != "{chat}");
+}
+
+TEST_CASE("R62 rank_ears_strongest_first")
+{
+	RouteFacts f;
+	f.endpoints = {{"A", "{a}"}, {"B", "{b}"}, {"C", "{c}"}, {"D", "{d}"}, {"M", "{m}"}};
+	f.mon_id = "{m}";
+	f.ears = {{"{a}", -15.0f}, {"{b}", -3.0f}, {"{c}", -20.0f}, {"{d}", -21.0f}, {"{gone}", 0.0f}};
+	CHECK(ids(rank_candidates(f)) == std::vector<std::string>{"{b}", "{a}", "{c}"});
+}
+
+TEST_CASE("R63 rank_game_chat_like")
+{
+	// A USB headset with Game and Chat endpoints: the loopback cannot prove the streamer hears Chat, so it is asked.
+	RouteFacts f;
+	f.endpoints = {{"Speakers (Arctis Nova 7)", "{game}"},
+		       {"Headset Earphone (Arctis Nova 7 Chat)", "{chat}"},
+		       {"Speakers (Realtek(R) Audio)", "{realtek}"}};
+	f.mon_id = "default";
+	f.default_id = "{game}";
+	f.comms_default_id = "{chat}";
+	f.capture_ids = {"default"};
+	const auto c = rank_candidates(f);
+	REQUIRE(c.size() == 1);
+	CHECK(c[0].id == "{chat}");
+	CHECK(c[0].why == Candidate::Communications);
+	CHECK(c[0].ask());
+
+	// the same product without a communications default
+	f.comms_default_id = "{game}";
+	const auto same = rank_candidates(f);
+	REQUIRE(same.size() == 1);
+	CHECK(same[0].why == Candidate::SameProduct);
+}
+
+TEST_CASE("R63 rank_same_product_strips_duplicate_prefix_and_asks_at_most_twice")
+{
+	RouteFacts f;
+	f.endpoints = {{"Speakers (High Definition Audio Device)", "{1}"},
+		       {"Speakers (2- High Definition Audio Device)", "{2}"},
+		       {"Speakers (3- High Definition Audio Device)", "{3}"},
+		       {"Speakers (4- High Definition Audio Device)", "{4}"},
+		       {"Speakers (Definition Audio Device)", "{5}"}};
+	f.mon_id = "{1}";
+	const auto c = rank_candidates(f);
+	CHECK(ids(c) == std::vector<std::string>{"{2}", "{3}"});
+	for (const Candidate &x : c)
+		CHECK(x.ask());
+
+	// with a measured candidate first, three are tried and two of them asked
+	f.ears = {{"{4}", -6.0f}};
+	CHECK(ids(rank_candidates(f)) == std::vector<std::string>{"{4}", "{2}", "{3}"});
+}
+
+TEST_CASE("R62 rank_single_endpoint")
+{
+	// The default setup with one headphone endpoint: nothing to move to, the dock says so.
+	RouteFacts f;
+	f.endpoints = {{"Headphones (USB Audio)", "{h}"}};
+	f.mon_id = "default";
+	f.default_id = "{h}";
+	f.comms_default_id = "{h}";
+	f.capture_ids = {"default"};
+	CHECK(rank_candidates(f).empty());
+}
+
+TEST_CASE("R62 rank_bt_hands_free_excluded")
+{
+	// Playing to Hands-Free drops the headset into call quality.
+	RouteFacts f;
+	f.endpoints = {{"Headphones (WH-1000XM5 Stereo)", "{a2dp}"},
+		       {"Headset (WH-1000XM5 Hands-Free AG Audio)", "{hf}"},
+		       {"Headset (WH-1000XM5)", "{hf2}", true},
+		       {"Speakers (Realtek(R) Audio)", "{m}"}};
+	f.mon_id = "{m}";
+	f.default_id = "{m}";
+	f.comms_default_id = "{hf}";
+	f.ears = {{"{hf}", 0.0f}, {"{hf2}", 0.0f}, {"{a2dp}", -1.0f}};
+	CHECK(ids(rank_candidates(f)) == std::vector<std::string>{"{a2dp}"});
+}
+
+TEST_CASE("R62 rank_captured_endpoint_excluded")
+{
+	// An endpoint an input records would leak the same way.
+	RouteFacts f;
+	f.endpoints = {{"Headphones (A)", "{a}"}, {"Speakers (B)", "{b}"}, {"Speakers (C)", "{c}"}};
+	f.mon_id = "{c}";
+	f.default_id = "{b}";
+	f.capture_ids = {"{a}", "default"};
+	f.ears = {{"{a}", 0.0f}, {"{b}", 0.0f}};
+	CHECK(rank_candidates(f).empty());
+}
+
+TEST_CASE("R63 rank_virtual_never_asked")
+{
+	RouteFacts f;
+	f.endpoints = {{"VoiceMeeter Input (VB-Audio VoiceMeeter VAIO)", "{vm}"},
+		       {"Wave Link Stream (Elgato Wave Link)", "{wl}"},
+		       {"Speakers (Elgato Wave Link)", "{m}"}};
+	f.mon_id = "{m}";
+	f.comms_default_id = "{vm}";
+	f.default_id = "{m}";
+	CHECK(rank_candidates(f).empty());
+	CHECK(is_virtual_endpoint("CABLE Input (VB-Audio Virtual Cable)"));
+	CHECK(is_virtual_endpoint("SteelSeries Sonar - Media (SteelSeries Sonar Virtual Audio Device)"));
+	CHECK_FALSE(is_virtual_endpoint("Headphones (Arctis Nova 7)"));
+}
+
+// ── profile write and undo ───────────────────────────────────────────────────────────────────────────────────────
+
+TEST_CASE("R62 route_write_sets_device_and_record")
+{
+	Profile p;
+	write_ops(p, plan_route_write({"Default", "default", false, false}, {"Headphones (Arctis 7)", "{arctis}"}));
+	CHECK(get(p, kAudioSection, kMonNameKey) == "Headphones (Arctis 7)");
+	CHECK(get(p, kAudioSection, kMonIdKey) == "{arctis}");
+	const RouteRecord r = record_of(p);
+	CHECK(r.from_name == "Default");
+	CHECK(r.from_id == "default");
+	CHECK_FALSE(r.had_name);
+	CHECK_FALSE(r.had_id);
+	CHECK(r.to_id == "{arctis}");
+}
+
+TEST_CASE("R64 undo_restores_absent_keys")
+{
+	// A profile that never had a monitoring device of the user's goes back to having none.
+	Profile before{{{"Audio", "SampleRate"}, "48000"}, {{"Output", "Mode"}, "Simple"}};
+	CHECK(route_and_undo(before, "Default", "default", {"Headphones (A)", "{a}"}) == before);
+}
+
+TEST_CASE("R64 undo_restores_exact_strings")
+{
+	const std::string name = "Динамики (2- High Definition Audio Device)  ";
+	const std::string id = "{0.0.0.00000000}.{6b0f3a4c-1e9d-4c1f-9b3e-7d2f9a1c0e55}";
+	Profile both{{{"Audio", "MonitoringDeviceName"}, name}, {{"Audio", "MonitoringDeviceId"}, id}};
+	CHECK(route_and_undo(both, name, id, {"Headphones (A)", "{a}"}) == both);
+	// only one of the two keys was the user's
+	Profile only_id{{{"Audio", "MonitoringDeviceId"}, id}};
+	CHECK(route_and_undo(only_id, name, id, {"Headphones (A)", "{a}"}) == only_id);
+}
+
+TEST_CASE("R67 record_ignored_after_user_change")
+{
+	Profile p;
+	write_ops(p, plan_route_write({"Default", "default", false, false}, {"Headphones (A)", "{a}"}));
+	const RouteRecord r = record_of(p);
+	CHECK(record_valid("{a}", r));
+	// the user picked another device in Settings: no undo
+	CHECK_FALSE(record_valid("{b}", r));
+	CHECK(plan_undo(r, "{b}").empty());
+	CHECK_FALSE(record_valid("{a}", RouteRecord{}));
+	// the next write of ours replaces the whole record
+	write_ops(p, plan_route_write({"Headphones (B)", "{b}", true, true}, {"Headphones (C)", "{c}"}));
+	CHECK(record_of(p).from_id == "{b}");
+	CHECK(record_of(p).to_id == "{c}");
+}

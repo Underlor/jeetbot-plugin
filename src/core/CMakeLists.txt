@@ -6,6 +6,7 @@ add_library(
   correlate.cpp
   gain.cpp
   marker.cpp
+  routing.cpp
   settings.cpp
   state.cpp
 )

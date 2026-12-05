@@ -42,7 +42,7 @@ Decision decide(const SourceFacts &f)
 	// R22: OBS's own monitoring wins over a stored OWN, whatever the row is.
 	d.write_mode_off = f.core != CoreMon::Off && f.s.mode == Mode::Own;
 
-	if (!f.is_audio_input || f.feedback_capture) // R14
+	if (!f.is_audio_input || f.feedback_capture) // R14: any member of the leak set
 		return d;
 	if (f.browser_unrouted) { // R12, R13
 		d.row = RowState::NeedsSetup;

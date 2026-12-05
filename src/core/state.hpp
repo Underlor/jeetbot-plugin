@@ -14,7 +14,7 @@ enum class RowState { Hidden, NeedsSetup, Off, Stock, StockOnly, Own, OwnMuted, 
 struct SourceFacts {
 	bool is_audio_input = false;   // public input, has the audio flag, not removed
 	bool audio_active = false;     // obs_source_audio_active
-	bool feedback_capture = false; // output capture of the monitoring device (R14)
+	bool feedback_capture = false; // in the leak set: records the monitoring device by id or measured (R14)
 	bool browser_unrouted = false; // browser source without "Control audio via OBS"
 	bool mixer_hidden = false;
 	bool conflict = false;

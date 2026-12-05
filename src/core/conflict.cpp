@@ -53,7 +53,7 @@ bool capture_live(const Capture &c)
 bool conflict_active(const std::vector<Capture> &captures)
 {
 	return std::any_of(captures.begin(), captures.end(),
-			   [](const Capture &c) { return capture_live(c) && c.match != DeviceMatch::No; });
+			   [](const Capture &c) { return capture_live(c) && (c.match != DeviceMatch::No || c.heard); });
 }
 
 bool any_capture_live(const std::vector<Capture> &captures)

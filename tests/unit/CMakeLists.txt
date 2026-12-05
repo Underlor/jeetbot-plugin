@@ -15,6 +15,7 @@ add_executable(
   smoke.cpp
   conflict.cpp
   gain_test.cpp
+  routing_test.cpp
   selftest_test.cpp
   settings_test.cpp
   state_test.cpp
