@@ -61,6 +61,11 @@ std::vector<float> make_marker(uint32_t seed, int rate, float seconds, float f0,
 	return out;
 }
 
+double marker_send_at(size_t sent, int rate, float lead_seconds)
+{
+	return rate > 0 ? std::max(0.0, double(sent) / rate - double(lead_seconds)) : 0.0;
+}
+
 float marker_level_db(const std::vector<float> &backgrounds_db)
 {
 	float level = kMarkerFloorDb;

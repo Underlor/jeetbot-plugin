@@ -327,6 +327,35 @@ std::vector<Case> corpus(bool leaks)
 	return out;
 }
 
+// The monitoring device: a shared-mode engine that takes a 10 ms period of frames at a time from what the self-test
+// has sent. When less is there, it plays that and silence for the rest of the period, and the marker goes on after
+// the gap (the Windows engine, seen in a loopback recording of the monitoring device during a check). The marker
+// is sent in 1024-frame chunks, each when send_at says, late by up to jitter_s; the engine's periods start phase_s
+// after the first chunk. Returns what the device played from the first chunk on.
+template<typename SendAt>
+Signal through_device(const Signal &played, SendAt send_at, double phase_s, double jitter_s, uint32_t seed)
+{
+	constexpr size_t kChunk = 1024, kPeriod = 480;
+	Rng r{seed};
+	std::vector<double> sent_at; // when chunk k went out
+	for (size_t pos = 0; pos < played.size(); pos += kChunk) {
+		const double t = send_at(pos) + jitter_s * r.unit();
+		sent_at.push_back(sent_at.empty() ? t : std::max(sent_at.back(), t));
+	}
+	Signal out(samples(phase_s), 0.0f);
+	size_t taken = 0;
+	for (double t = phase_s; taken < played.size(); t += double(kPeriod) / kRate) {
+		size_t there = 0;
+		for (size_t k = 0; k < sent_at.size() && sent_at[k] <= t; k++)
+			there = std::min(played.size(), (k + 1) * kChunk);
+		const size_t n = std::min(kPeriod, there - taken);
+		out.insert(out.end(), played.begin() + long(taken), played.begin() + long(taken + n));
+		out.insert(out.end(), kPeriod - n, 0.0f);
+		taken += n;
+	}
+	return out;
+}
+
 InputResult run(const Case &c)
 {
 	// The linear effects commute with the route gain, so each is applied once per background.
@@ -394,6 +423,37 @@ TEST_CASE("R58 direct_route_gain_is_measured")
 		const InputResult r = analyse(played, input_with(played, g, 0.3, Background::None), kRate);
 		CHECK(r.gain_db == doctest::Approx(g).epsilon(0.02));
 	}
+}
+
+TEST_CASE("R58 gain_through_a_device_fed_in_chunks")
+{
+	// An output capture of the monitoring device itself has a gain of 0 dB. A feed with no lead runs a WASAPI device
+	// dry (the first gap at about 13 ms, then wherever a chunk comes late): the marker plays broken and its gain read
+	// 1 to 5 dB low on Windows. Sent kMarkerLeadSeconds ahead, chunks late by up to 20 ms leave no gap.
+	const Signal played = played_marker(-200.0);
+	auto no_lead = [](size_t pos) {
+		return double(pos) / kRate;
+	};
+	auto lead = [](size_t pos) {
+		return marker_send_at(pos, kRate, kMarkerLeadSeconds);
+	};
+	double worst_no_lead = 0;
+	for (int phase_ms = 0; phase_ms < 10; phase_ms++) {
+		for (double jitter_s : {0.0, 0.002, 0.02}) {
+			INFO("phase " << phase_ms << " ms, jitter " << jitter_s * 1000 << " ms");
+			const double phase_s = phase_ms / 1000.0;
+			const uint32_t seed = uint32_t(phase_ms + 1);
+			Signal fed = through_device(played, lead, phase_s, jitter_s, seed);
+			const InputResult r = analyse(played, input_with_route(fed, 0.0, Background::Room), kRate);
+			CHECK(r.cls == InputClass::Hears);
+			CHECK(std::fabs(r.gain_db) < 0.5);
+			fed = through_device(played, no_lead, phase_s, jitter_s, seed);
+			worst_no_lead = std::min(
+				worst_no_lead,
+				double(analyse(played, input_with_route(fed, 0.0, Background::Room), kRate).gain_db));
+		}
+	}
+	CHECK(worst_no_lead < -3.0); // the model shows the offset the lead removes
 }
 
 TEST_CASE("R58 uncorrelated_music_is_not_a_leak")

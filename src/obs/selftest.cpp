@@ -38,6 +38,11 @@ constexpr size_t kChunkFrames = 1024;
 constexpr float kFadeSeconds = 0.01f;       // the fade-out written when the test stops early
 constexpr uint64_t kAheadNs = 100000000;    // stamped ahead like the twin's chunks (tap_cb.cpp)
 constexpr uint64_t kSleepStepNs = 20000000; // a wait looks at the stop flag this often
+#ifdef _WIN32
+constexpr float kLeadSeconds = jbm::kMarkerLeadSeconds;
+#else
+constexpr float kLeadSeconds = 0.0f;
+#endif
 
 const char *class_name(jbm::InputClass c)
 {
@@ -407,11 +412,11 @@ void SelfTest::send_chunk(const float *mono, size_t frames)
 	obs_source_output_audio(probe_twin_, &a);
 }
 
-// Real-time pace, one chunk at a time. Before every chunk: an audio output that became active (R57) or a stop ends
-// the sound with a short fade-out. true when everything was played.
+// Real-time pace, kLeadSeconds ahead, one chunk at a time. Before every chunk: an audio output that became
+// active (R57) or a stop ends the sound with a short fade-out. true when everything was played.
 bool SelfTest::play(const std::vector<float> &samples)
 {
-	uint64_t next = os_gettime_ns();
+	const uint64_t start = os_gettime_ns();
 	size_t pos = 0;
 	while (pos < samples.size()) {
 		const bool output = any_audio_output_active();
@@ -429,8 +434,7 @@ bool SelfTest::play(const std::vector<float> &samples)
 		send_chunk(samples.data() + pos, n);
 		pos += n;
 		played_ = pos;
-		next += uint64_t(n) * 1000000000ull / rate_;
-		os_sleepto_ns(next);
+		os_sleepto_ns(start + uint64_t(jbm::marker_send_at(pos, int(rate_), kLeadSeconds) * 1e9));
 	}
 	return true;
 }

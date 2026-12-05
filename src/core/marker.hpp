@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
@@ -20,6 +21,13 @@ inline constexpr float kMarkerFloorDb = -45.0f;         // the usual level
 inline constexpr float kMarkerAboveBackgroundDb = 7.0f; // raised to the loudest background plus this
 inline constexpr float kMarkerCapDb = -30.0f;           // and never above this, whatever the background
 
+// Playing it on Windows: the marker is sent this far ahead of the time it plays at. A monitoring device that runs
+// dry plays silence and the rest of the marker later, and a marker broken that way reads several dB low: the WASAPI
+// engine pulls whole 10 ms periods, so a feed of one 21 ms chunk at a time runs dry. An output that starts during
+// the marker can still get what is queued. Not on Pulse: its monitor holds a stream back until 25 ms are queued, so
+// a lead there starts the marker earlier, before where the analysis looks for it.
+inline constexpr float kMarkerLeadSeconds = 0.03f;
+
 // The analysis.
 inline constexpr int kAnalysisMaxRate = 12000;       // decimated to this rate or below
 inline constexpr float kMaxLagSeconds = 1.5f;        // the longest route delay that is looked for
@@ -34,6 +42,10 @@ inline constexpr float kSilentDb = -90.0f;   // RMS of an input that delivers no
 // is timing: only the end of its marker can reach the lags searched, and that end does not line up with this one.
 std::vector<float> make_marker(uint32_t seed, int rate, float seconds = kMarkerSeconds, float f0 = kMarkerF0,
 			       float f1 = kMarkerF1);
+
+// When the marker's samples from index sent on may go out, in seconds after its first one went out: lead_seconds
+// before they play.
+double marker_send_at(size_t sent, int rate, float lead_seconds);
 
 // The peak level to play the marker at: kMarkerFloorDb, raised to the loudest background (dBFS RMS of each tested
 // input over the pre-roll) plus kMarkerAboveBackgroundDb, never above kMarkerCapDb.
