@@ -48,7 +48,7 @@ obs_websocket_vendor g_vendor = nullptr;
 const char *const kRequests[] = {"monitor_get_state", "monitor_set_source", "test_set_monitoring_device",
 				 "monitor_resync",    "test_pause",         "test_set_tick",
 				 "monitor_check",     "monitor_route",      "monitor_route_undo",
-				 "test_answer"};
+				 "monitor_recheck",   "test_answer"};
 
 struct Outcome {
 	bool ok = false;
@@ -332,6 +332,18 @@ void route_undo(obs_data_t *, obs_data_t *response, void *)
 	router_button(response, [](Router &r) { return r.undo(); });
 }
 
+// The header's "Check again" toggle: on brings back the line with "Check", off hides it.
+void recheck(obs_data_t *request, obs_data_t *response, void *)
+{
+	const bool on = obs_data_get_bool(request, "on");
+	answer(response, run_on_ui([on] {
+		       if (!g_router)
+			       return Outcome{false, "unloaded"};
+		       g_router->recheck(on);
+		       return Outcome{true, ""};
+	       }));
+}
+
 // The ask step: presses [Play] when it waits for that, then [Yes] or [No].
 void test_answer(obs_data_t *request, obs_data_t *response, void *)
 {
@@ -369,6 +381,7 @@ void bench_api_register(Controller &controller, Router &router, Dispatcher &ui)
 	obs_websocket_vendor_register_request(vendor, "monitor_check", check, nullptr);
 	obs_websocket_vendor_register_request(vendor, "monitor_route", route, nullptr);
 	obs_websocket_vendor_register_request(vendor, "monitor_route_undo", route_undo, nullptr);
+	obs_websocket_vendor_register_request(vendor, "monitor_recheck", recheck, nullptr);
 	obs_websocket_vendor_register_request(vendor, "test_answer", test_answer, nullptr);
 	jb_log(LOG_INFO, "bench interface registered");
 }

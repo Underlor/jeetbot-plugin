@@ -6,6 +6,7 @@
     bench_ctl.py resync
     bench_ctl.py check | route | undo        the routing line's buttons "Check", "Enable", "Undo"
     bench_ctl.py answer yes|no               the ask step of "Enable": [Play], then [Yes] or [No]
+    bench_ctl.py recheck on|off              the header's "Check again" on a checked, clean setup
     bench_ctl.py ramp <source> --rate 10 --seconds 60 [--kill]
 
 Connection: --host, --port, --password, or OBS_WS_HOST / OBS_WS_PORT / OBS_WS_PASSWORD.
@@ -104,6 +105,9 @@ def main():
     p = sub.add_parser("answer")
     p.add_argument("heard", choices=["yes", "no"])
     p.set_defaults(fn=button("test_answer", lambda a: {"heard": a.heard == "yes"}))
+    p = sub.add_parser("recheck")
+    p.add_argument("on", choices=["on", "off"])
+    p.set_defaults(fn=button("monitor_recheck", lambda a: {"on": a.on == "on"}))
     p = sub.add_parser("ramp")
     p.add_argument("source")
     p.add_argument("--rate", type=float, default=10)

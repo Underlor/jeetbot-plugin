@@ -92,9 +92,25 @@ bool hint_needed(const HintFacts &f);
 // is there whose key was not (added, its device or window changed). An input that went is no change.
 bool capture_set_changed(const MonKey &was_mon, const std::vector<InputKey> &was, const MonKey &mon,
 			 const std::vector<InputKey> &now);
+// The inputs of `now` that have a stored result for `mon`: after "Undo" or "Enable" they are the baseline the hint
+// compares with (R60), so a device measured before shows no hint and an input those results miss still does.
+std::vector<InputKey> covered_inputs(const ResultStore &store, const MonKey &mon, const std::vector<InputKey> &now);
 
 // The one routing line the dock shows (R56, R57, R59-R63, R66).
-enum class RoutingLine { Unchecked, Hint, Checking, Blocked, Clean, LeakFix, LeakOnly, Asking, Routed, Missing, Noisy };
+enum class RoutingLine {
+	Unchecked,
+	Hint,
+	Checking,
+	Blocked,
+	Clean,
+	Recheck,
+	LeakFix,
+	LeakOnly,
+	Asking,
+	Routed,
+	Missing,
+	Noisy
+};
 struct LineFacts {
 	bool running = false;   // a check or "Enable" runs
 	bool asking = false;    // "Enable" waits for [Play] or for the answer (R63)
@@ -106,6 +122,7 @@ struct LineFacts {
 	bool hint = false;     // hint_needed
 	bool noisy = false;    // an input's result is noisy (R59)
 	bool untested = false; // an input has no result for the monitoring device
+	bool recheck = false;  // the user asked to check a clean setup again: the line shows "Check" under its warning
 };
 RoutingLine routing_line(const LineFacts &f);
 const char *routing_line_name(RoutingLine l);

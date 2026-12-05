@@ -153,6 +153,15 @@ bool capture_set_changed(const MonKey &was_mon, const std::vector<InputKey> &was
 			   [&](const InputKey &k) { return std::find(was.begin(), was.end(), k) == was.end(); });
 }
 
+std::vector<InputKey> covered_inputs(const ResultStore &store, const MonKey &mon, const std::vector<InputKey> &now)
+{
+	std::vector<InputKey> out;
+	for (const InputKey &k : now)
+		if (store.find(mon, k))
+			out.push_back(k);
+	return out;
+}
+
 RoutingLine routing_line(const LineFacts &f)
 {
 	if (f.asking)
@@ -174,7 +183,7 @@ RoutingLine routing_line(const LineFacts &f)
 		return RoutingLine::Noisy;
 	if (f.untested)
 		return RoutingLine::Unchecked;
-	return RoutingLine::Clean;
+	return f.recheck ? RoutingLine::Recheck : RoutingLine::Clean;
 }
 
 const char *routing_line_name(RoutingLine l)
@@ -190,6 +199,8 @@ const char *routing_line_name(RoutingLine l)
 		return "blocked";
 	case RoutingLine::Clean:
 		return "clean";
+	case RoutingLine::Recheck:
+		return "recheck";
 	case RoutingLine::LeakFix:
 		return "leak_fix";
 	case RoutingLine::LeakOnly:

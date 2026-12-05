@@ -145,7 +145,8 @@ def routing_shot(bench, line, lang):
 
 @pytest.mark.parametrize("lang", ["ru-RU", "en-US"])  # en-US last: later tests read OBS's English dialog titles
 def test_dock_routing_screenshot(bench, lang):
-    """The routing line in its states (R56, R57, R60-R62, R66) on the emulated mixer."""
+    """The routing line in its states (R56, R57, R60-R62, R66) on the emulated mixer, and a clean setup with the
+    header's "Check again"."""
     bench.stop_obs()
     set_language(lang)
     bench.restart_obs()
@@ -166,5 +167,10 @@ def test_dock_routing_screenshot(bench, lang):
         routing_shot(bench, "missing", lang)
         m.reload_sink("hw")
         assert bench.bench_req("monitor_route_undo") == {"ok": True}
-        bench.ws.set_input_mute("streammic", True)  # the leak is no longer live: monitoring moved since the check
+        bench.ws.set_input_mute("streammic", True)  # the leak is no longer live: back on a device "Enable" measured
+        routing_shot(bench, "clean", lang)
+        assert bench.bench_req("monitor_recheck", {"on": True}) == {"ok": True}
+        routing_shot(bench, "recheck", lang)
+        assert bench.bench_req("monitor_recheck", {"on": False}) == {"ok": True}
+        add_mixer_capture(bench, m, "other", "pulse_output_capture", "hw.monitor")  # an input no check covers
         routing_shot(bench, "hint", lang)

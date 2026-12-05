@@ -288,6 +288,28 @@ TEST_CASE("R60 capture_set_changed_by_added_or_changed_input_or_moved_monitoring
 	CHECK(capture_set_changed(MonKey{"default", "{a}"}, was, MonKey{"default", "{b}"}, was));
 }
 
+TEST_CASE("R60 R64 baseline_from_stored_results_after_undo_or_enable")
+{
+	// "Undo" moves monitoring back to a device the first check of "Enable" measured: its results are the baseline,
+	// so the move alone is no change
+	const MonKey routed{"{headset}", ""};
+	const ResultStore s = store_with({{kDesktop, InputClass::Silent}, {kMic, InputClass::Hears}});
+	const std::vector<InputKey> now{kDesktop, kMic};
+	const std::vector<InputKey> base = covered_inputs(s, kMon, now);
+	CHECK(base == now);
+	CHECK(capture_set_changed(routed, now, kMon, now)); // the old baseline: monitoring moved
+	CHECK_FALSE(capture_set_changed(kMon, base, kMon, now));
+	// an input those results do not cover is still a change
+	const std::vector<InputKey> more{kDesktop, kMic, kGame};
+	CHECK(covered_inputs(s, kMon, more) == now);
+	CHECK(capture_set_changed(kMon, covered_inputs(s, kMon, more), kMon, more));
+	// a result keyed to another device, or an input whose key changed, covers nothing
+	CHECK(covered_inputs(s, routed, now).empty());
+	InputKey moved = kMic;
+	moved.device_or_window = "{other-mic}";
+	CHECK(covered_inputs(s, kMon, {kDesktop, moved}) == std::vector<InputKey>{kDesktop});
+}
+
 TEST_CASE("R56 R57 R59 R60 R61 R63 R66 routing_line")
 {
 	LineFacts f;
@@ -320,6 +342,33 @@ TEST_CASE("R56 R57 R59 R60 R61 R63 R66 routing_line")
 	f.asking = true;
 	CHECK(routing_line(f) == RoutingLine::Asking); // R63
 	CHECK(std::string(routing_line_name(RoutingLine::LeakFix)) == "leak_fix");
+}
+
+TEST_CASE("R56 R57 R60 recheck_only_from_a_clean_line")
+{
+	LineFacts f;
+	f.recheck = true;
+	CHECK(routing_line(f) == RoutingLine::Recheck);
+	f.output_active = true;
+	CHECK(routing_line(f) == RoutingLine::Recheck); // the dock disables "Check" and says what to stop
+	f.untested = true;
+	CHECK(routing_line(f) == RoutingLine::Blocked);
+	f = {};
+	f.recheck = true;
+	f.hint = true;
+	CHECK(routing_line(f) == RoutingLine::Hint);
+	f.hint = false;
+	f.noisy = true;
+	CHECK(routing_line(f) == RoutingLine::Noisy);
+	f = {};
+	f.recheck = true;
+	f.running = true;
+	CHECK(routing_line(f) == RoutingLine::Checking);
+	f = {};
+	f.recheck = true;
+	f.routed = true;
+	CHECK(routing_line(f) == RoutingLine::Routed);
+	CHECK(std::string(routing_line_name(RoutingLine::Recheck)) == "recheck");
 }
 
 // ── ears probes ──────────────────────────────────────────────────────────────────────────────────────────────────

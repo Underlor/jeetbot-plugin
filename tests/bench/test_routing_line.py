@@ -107,3 +107,38 @@ def test_change_during_recording_hint_after_stop(bench):
         os.remove(path)
         wait_routing(bench, "hint")
         assert len(results()) == 1 and probe_twins() == 1
+
+
+def test_recheck_clean_setup(bench):
+    """R56, R57: a checked, clean setup shows no line; "Check again" in the header brings it back with "Check" under
+    the warning and plays nothing by itself, also not once a recording stops; "Check" stays refused while it runs."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Monitor2", "mon2")
+        add_capture(bench, m, "other", "pulse_output_capture", "mon.monitor")
+        wait_routing(bench, "unchecked")
+        run_check(bench)
+        wait_routing(bench, "clean")
+        n, twins = len(results()), probe_twins()
+
+        assert bench.bench_req("monitor_recheck", {"on": True}) == {"ok": True}
+        wait_routing(bench, "recheck")
+        assert bench.bench_req("monitor_recheck", {"on": False}) == {"ok": True}
+        wait_routing(bench, "clean")
+        assert bench.bench_req("monitor_recheck", {"on": True}) == {"ok": True}
+        wait_routing(bench, "recheck")
+
+        bench.ws.start_record()
+        wait_until(lambda: bench.ws.get_record_status().output_active, what="recording")
+        state = wait_until(lambda: (s := bench.state())["blocked_by"] == "recording" and s, what="blocked_by")
+        assert state["routing"] == "recheck"
+        assert bench.bench_req("monitor_check") == {"ok": False, "error": "recording"}
+        path = bench.stop_record()
+        ms, _ = record_marker_energy(path)
+        os.remove(path)
+        assert ms == 0, f"{ms} ms of sound in the recording"
+        wait_until(lambda: bench.state()["blocked_by"] == "", what="no output")
+        assert routing(bench) == "recheck"
+        assert len(results()) == n and probe_twins() == twins
+
+        run_check(bench)
+        wait_routing(bench, "clean")

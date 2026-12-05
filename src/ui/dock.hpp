@@ -13,6 +13,7 @@
 class QFrame;
 class QLabel;
 class QPushButton;
+class QToolButton;
 class QVBoxLayout;
 class Router;
 
@@ -47,6 +48,7 @@ private:
 	std::atomic<bool> render_pending_{false};
 
 	QLabel *device_ = nullptr;
+	QToolButton *recheck_ = nullptr; // in the header while the setup is checked and clean: "Check again"
 	// The routing line: its text, its buttons (one set, shown by state) and the line under them.
 	QFrame *routing_ = nullptr;
 	QLabel *routing_text_ = nullptr;

@@ -22,6 +22,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <util/platform.h>
 
 #include "obs/config.hpp"
+#include "obs/conflict_watch.hpp"
 #include "obs/default_device.hpp"
 #include "obs/log.hpp"
 #include "obs/outputs.hpp"
@@ -210,6 +211,7 @@ std::string Router::check()
 	std::string why = refusal(jbm::CheckEvent::CheckClicked, "check");
 	if (!why.empty())
 		return why;
+	recheck_ = false;
 	set_step(Step::Checking);
 	if (!test_.start({"button", {}}, [this](const CheckOutcome &o) {
 		    store(o);
@@ -246,6 +248,7 @@ std::string Router::route()
 	std::string why = refusal(jbm::CheckEvent::EnableClicked, "route");
 	if (!why.empty())
 		return why;
+	recheck_ = false;
 
 	const Monitoring mon = monitoring();
 	const std::string def = mon.id == "default" ? default_render_device_id() : "";
@@ -454,7 +457,7 @@ void Router::end(const char *result)
 	}
 	if (route_checked_) {
 		route_checked_ = false;
-		take_baseline();
+		take_stored_baseline(); // the device it ended on was measured by this "Enable"
 	}
 	set_step(Step::Idle);
 }
@@ -474,6 +477,30 @@ void Router::take_baseline()
 	for (const CaptureInput &in : w.inputs())
 		baseline_.push_back(in.key);
 	baseline_taken_ = true;
+}
+
+// R60: the device monitoring is on now, with the inputs its stored results cover, is the baseline; nothing changes
+// when no stored result covers any input there, so the hint shows.
+void Router::take_stored_baseline()
+{
+	const jbm::MonKey mon = monitoring_key();
+	std::vector<jbm::InputKey> now;
+	for (const CaptureInput &in : controller_.conflict_watch().inputs())
+		now.push_back(in.key);
+	std::vector<jbm::InputKey> covered = jbm::covered_inputs(results_, mon, now);
+	jb_log(LOG_INFO, "route: baseline %s from results: %zu of %zu inputs", mon.id.c_str(), covered.size(),
+	       now.size());
+	if (covered.empty() && !now.empty())
+		return;
+	baseline_mon_ = mon;
+	baseline_ = std::move(covered);
+	baseline_taken_ = true;
+}
+
+void Router::recheck(bool on)
+{
+	recheck_ = on;
+	controller_.refresh();
 }
 
 // R61: some device is left that "Enable" would try: every listed endpoint is ranked as if an ears probe had heard it,
@@ -541,8 +568,11 @@ RoutingView Router::view(const RoutingInputs &in)
 	h.any_own_armed = in.any_own;
 	h.output_active = f.output_active;
 	f.hint = jbm::hint_needed(h);
+	f.recheck = recheck_;
 
 	v.line = jbm::routing_line(f);
+	if (v.line != jbm::RoutingLine::Recheck && v.line != jbm::RoutingLine::Clean)
+		recheck_ = false;
 	v.can_route = f.can_route;
 	v.ask_answer = step_ == Step::Chiming || step_ == Step::AskAnswer;
 	if (v.line == jbm::RoutingLine::Routed || v.line == jbm::RoutingLine::Missing)
@@ -568,6 +598,7 @@ std::string Router::undo()
 	save(profile);
 	jb_log(LOG_INFO, "route: undo -> \"%s\" id=%s", record_.from_name.c_str(), record_.from_id.c_str());
 	read_record();
+	take_stored_baseline(); // before the pass that ends the hold publishes the line
 	controller_.release_taps();
 	return "";
 }

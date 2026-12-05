@@ -135,6 +135,24 @@ def test_route_undo_exact(bench, keys):
         assert undo(bench) == {"ok": False, "error": "no_record"}
 
 
+def test_undo_back_to_measured_device_no_hint(bench):
+    """R60, R64: "Enable" measured both devices, so its end and "Undo" take the stored results of the device they
+    leave monitoring on as the last check: no hint after the move back (the leak is muted, nothing else to say). An
+    input those results do not cover still brings the hint."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        assert route(bench) == "routed"
+        assert log_lines(r"route: baseline hw from results: (\d+) of \1 inputs")
+        bench.ws.set_input_mute("streammic", True)
+        assert undo(bench) == {"ok": True}
+        assert log_lines(r"route: baseline virt from results: (\d+) of \1 inputs")
+        wait_until(lambda: bench.state()["routing"] == "clean", what="the clean line after Undo")
+        time.sleep(5)  # past the tick and the settle time: nothing brings the hint
+        assert bench.state()["routing"] == "clean"
+        add_capture(bench, m, "other", "pulse_output_capture", "hw.monitor")
+        wait_until(lambda: bench.state()["routing"] == "hint", what="the hint for the new input")
+
+
 def test_route_restart_persists(bench):
     """R62: after a restart OBS opens the routed device from the profile, OBS's own save kept the record, and
     "Undo" still works."""

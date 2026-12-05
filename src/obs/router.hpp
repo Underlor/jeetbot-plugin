@@ -65,6 +65,9 @@ public:
 	// The ask step: [Play], then [Yes] / [No]. false when the step is not waiting for that.
 	bool play();
 	bool answer(bool heard);
+	// The dock's "Check again" on a clean setup: the line comes back with "Check" under its warning; nothing plays
+	// until that click. Off again by the same toggle, by a check or "Enable", or when the line has more to say.
+	void recheck(bool on);
 
 	// From the reconcile tick: the routed device is still listed (R66); an unanswered question counts as no
 	// after kAskSeconds.
@@ -95,6 +98,7 @@ private:
 	void restore();
 	void end(const char *result);
 	void take_baseline();
+	void take_stored_baseline();
 	bool can_route();
 	void set_step(Step s);
 
@@ -124,6 +128,7 @@ private:
 	bool started_with_mixer_ = false;
 	bool checked_since_start_ = false;
 	bool route_checked_ = false; // "Enable" ran its first check: its end takes the baseline
+	bool recheck_ = false;
 
 	// R61: whether "Enable" has a device to try, refreshed every few seconds; not after it found none for the
 	// same device and endpoints.

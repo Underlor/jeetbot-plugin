@@ -128,9 +128,13 @@ MonitorDock::MonitorDock(Controller &controller, Router &router)
 	device_ = new QLabel;
 	device_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
 	device_->setToolTip(jb_tr("Header.DeviceTip"));
+	// Left of the fixed buttons, so they never move when it comes and goes.
+	recheck_ = jb_tool_button(QString::fromUtf8("✓"), jb_tr("Header.RecheckTip"), true);
+	recheck_->setVisible(false);
 	auto *resync = jb_tool_button(QString::fromUtf8("⟳"), jb_tr("Header.ResyncTip"));
 	auto *guide = jb_tool_button("?", jb_tr("Header.GuideTip"));
 	head->addWidget(device_, 1);
+	head->addWidget(recheck_);
 	head->addWidget(resync);
 	head->addWidget(guide);
 	outer->addLayout(head);
@@ -139,6 +143,10 @@ MonitorDock::MonitorDock(Controller &controller, Router &router)
 			controller_->resync();
 	});
 	connect(guide, &QToolButton::clicked, this, [] { open_guide(); });
+	connect(recheck_, &QToolButton::clicked, this, [this](bool on) {
+		if (router_)
+			router_->recheck(on);
+	});
 
 	build_routing();
 	outer->addWidget(routing_);
@@ -315,6 +323,9 @@ void MonitorDock::render_routing(const Snapshot &snap)
 		break; // the stop text below is the whole line
 	case L::Clean:
 		break; // nothing to say: the line is hidden
+	case L::Recheck:
+		text = jb_tr("Routing.Recheck");
+		break;
 	case L::LeakFix:
 		text = jb_tr("Routing.LeakFix");
 		break;
@@ -359,7 +370,8 @@ void MonitorDock::render_routing(const Snapshot &snap)
 
 	const bool leak = v.line == L::LeakFix || v.line == L::LeakOnly;
 	const bool asking = v.line == L::Asking;
-	const bool check = v.line == L::Unchecked || v.line == L::Hint || v.line == L::Noisy || v.line == L::LeakOnly;
+	const bool check = v.line == L::Unchecked || v.line == L::Hint || v.line == L::Noisy || v.line == L::LeakOnly ||
+			   v.line == L::Recheck;
 	const bool enable = v.line == L::LeakFix;
 	const bool play = asking && !v.ask_answer;
 	check_->setVisible(check);
@@ -370,6 +382,8 @@ void MonitorDock::render_routing(const Snapshot &snap)
 	yes_->setVisible(asking && v.ask_answer);
 	no_->setVisible(asking && v.ask_answer);
 	undo_->setVisible(v.line == L::Routed || v.line == L::Missing); // R64: also while live
+	recheck_->setVisible(v.line == L::Clean || v.line == L::Recheck);
+	recheck_->setChecked(v.line == L::Recheck);
 	// Nothing that plays a sound while an output carries audio; the line under the buttons says what to stop.
 	const bool live = stop != nullptr;
 	check_->setEnabled(!live);

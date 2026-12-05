@@ -14,6 +14,7 @@ strings=(
   monitor_check
   monitor_route
   monitor_route_undo
+  monitor_recheck
   test_answer
   JEETBOT_BENCH_IGNORE_CONFLICT
   obs_websocket_api_get_ph
