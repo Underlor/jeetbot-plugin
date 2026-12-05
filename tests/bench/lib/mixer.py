@@ -8,8 +8,10 @@ and unloaded after it:
   a mixer's stream device.
 
 Variants: "bleed" (the stream-bus loopback at -40 dB, and a -70 dBFS noise floor on the stream bus as any real
-microphone path has; without it the bled marker would be quieter than what counts as a silent input), "no_ears" (no loopback to hw, so nothing proves the streamer
-hears another device), "named" (descriptions that share a product name in parentheses, for the ask step)."""
+microphone path has; without it the bled marker would be quieter than what counts as a silent input), "noise" (one more
+sink `noisy` that paplay feeds -15 dBFS of noise, for an output capture too loud to check), "no_ears" (no loopback to
+hw, so nothing proves the streamer hears another device), "named" (descriptions that share a product name in
+parentheses, for the ask step)."""
 import contextlib
 import math
 import os
@@ -18,7 +20,10 @@ import struct
 import subprocess
 import wave
 
+from . import obsbench
+
 LATENCY_MS = "60"
+MIXER_KINDS = ["plain", "bleed", "noise", "no_ears", "named"]
 NAMES = {
     "plain": {"virt": "Virt", "hw": "Headset", "streammix": "Streammix"},
     "named": {"virt": "Speakers (Bench Nova)", "hw": "Headset (Bench Nova Chat)", "streammix": "Streammix"},
@@ -80,6 +85,8 @@ class Mixer:
                 pactl("set-sink-input-volume", str(sink_input_of(self.modules[name])), db)
         if self.kind == "bleed":
             self.play_noise("streammix", -70.0)
+        if self.kind == "noise":
+            self.play_noise("noisy", -15.0)
         self.modules["streammic"] = load("module-remap-source", "master=streammix.monitor", "source_name=streammic",
                                          "source_properties=device.description=Streammic")
         return self
@@ -123,12 +130,31 @@ class Mixer:
 
 
 @contextlib.contextmanager
-def mixer(kind="plain"):
-    m = Mixer(kind).setup()
+def mixer_setup(bench, kind="plain"):
+    """The mixer for the length of a test -> the Mixer; `m.inputs` takes the names of inputs the test puts on mixer
+    devices. At the end monitoring goes back to the default sink and those inputs are removed before the modules go,
+    and no module is left behind."""
+    before = modules()
+    m = Mixer(kind)
+    m.inputs = []
+    m.setup()
+    # OBS 30/31 re-add their own Desktop Audio on the default device (muted in the seed); the check tests muted inputs
+    # too, so it would join every check of these tests
+    if any(i["inputName"] == "Desktop Audio" for i in bench.ws.get_input_list().inputs):
+        bench.ws.remove_input("Desktop Audio")
     try:
         yield m
     finally:
+        if obsbench.obs_running() and bench.ws is not None:
+            for name in m.inputs:
+                with contextlib.suppress(Exception):
+                    bench.ws.remove_input(name)
+            with contextlib.suppress(Exception):
+                bench.set_monitoring_device("Default", "default")
         m.teardown()
+        after = modules()
+        assert after == before, f"modules left behind: {sorted(set(after) - set(before))}, gone: " \
+                                f"{sorted(set(before) - set(after))}"
 
 
 def modules():

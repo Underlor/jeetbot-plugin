@@ -8,8 +8,9 @@ import time
 import pytest
 
 from lib import obsbench
+from lib.mixer import mixer_setup
 from lib.obsbench import REF_DB, log, log_count, log_lines, profile_ini_section, wait_until
-from routing import add_capture, ears, mixer_setup, monitor_on, probe_twins, route, route_ends
+from routing import add_capture, ears, monitor_on, probe_twins, route, route_ends
 
 SERIES = os.environ.get("BENCH_OBS_SERIES")
 
@@ -164,12 +165,10 @@ def test_route_profile_switch(bench):
     with mixer_setup(bench) as m:
         leaking_mixer(bench, m)
         assert route(bench) == "routed"
-        bench.ws.create_profile("other")  # creates it and switches to it
-        wait_until(lambda: bench.ws.get_profile_list().current_profile_name == "other", what="profile other")
+        bench.set_profile("other")
         wait_until(lambda: device(bench) != "hw", what="the other profile's device")
         assert undo(bench) == {"ok": False, "error": "no_record"}
-        bench.ws.set_current_profile("bench")
-        wait_until(lambda: bench.ws.get_profile_list().current_profile_name == "bench", what="profile bench")
+        bench.set_profile("bench")
         wait_until(lambda: device(bench) == "hw", what="the routed device back")
         assert undo(bench) == {"ok": True}
         assert device(bench) == "virt"

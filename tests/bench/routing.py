@@ -1,43 +1,13 @@
-"""What the routing-check and "Enable" tests share: the mixer setup around a test, the buttons, and the log lines the
-plugin writes for each check and each routing step (they are what the tests read)."""
-import contextlib
+"""What the routing-check and "Enable" tests share: the buttons, and the log lines the plugin writes for each check and
+each routing step (they are what the tests read). The mixer around a test is lib/mixer.py."""
 import re
 import time
 
-from lib import obsbench
-from lib.mixer import Mixer, modules
 from lib.obsbench import log, log_count, log_lines, wait_until
 
 RESULT_RE = re.compile(r"\[jeetbot\] check: (\w+) marker=(\S+)/(\S+) result=(\w+)")
 INPUT_RE = re.compile(r'\[jeetbot\] check input "([^"]*)" \((\S+)\) dev=(\S*) -> (\w+) gain=(\S+) lag_ms=(\S+) snr=(\S+)')
 EARS_RE = re.compile(r'\[jeetbot\] check ears "([^"]*)" -> (\w+) gain=(\S+)')
-
-
-@contextlib.contextmanager
-def mixer_setup(bench, kind="plain"):
-    """The mixer for the length of the test. At its end monitoring goes back to the default sink and the inputs on
-    mixer devices are removed before the modules go, and no module is left behind."""
-    before = modules()
-    m = Mixer(kind)
-    m.inputs = []
-    m.setup()
-    # OBS 30/31 re-add their own Desktop Audio on the default device (muted in the seed); the check tests muted inputs
-    # too, so it would join every check of these tests
-    if any(i["inputName"] == "Desktop Audio" for i in bench.ws.get_input_list().inputs):
-        bench.ws.remove_input("Desktop Audio")
-    try:
-        yield m
-    finally:
-        if obsbench.obs_running() and bench.ws is not None:
-            for name in m.inputs:
-                with contextlib.suppress(Exception):
-                    bench.ws.remove_input(name)
-            with contextlib.suppress(Exception):
-                bench.set_monitoring_device("Default", "default")
-        m.teardown()
-        after = modules()
-        assert after == before, f"modules left behind: {sorted(set(after) - set(before))}, gone: " \
-                                f"{sorted(set(before) - set(after))}"
 
 
 def add_capture(bench, m, name, kind, device):

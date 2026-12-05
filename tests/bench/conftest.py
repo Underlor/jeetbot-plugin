@@ -3,6 +3,7 @@ import os
 import pytest
 
 from lib import obsbench
+from lib.mixer import mixer_setup
 from lib.obsbench import Bench, leak_count, log
 
 SHOTS = "/tmp/shots"
@@ -55,3 +56,11 @@ def slow_tick(bench):
     bench.set_tick(600_000)
     yield
     bench.set_tick(2000)
+
+
+@pytest.fixture
+def mixer(bench, request):
+    """The emulated mixer of lib/mixer.py for one test; the variant comes from indirect parametrisation, "plain"
+    otherwise. -> the Mixer."""
+    with mixer_setup(bench, getattr(request, "param", "plain")) as m:
+        yield m

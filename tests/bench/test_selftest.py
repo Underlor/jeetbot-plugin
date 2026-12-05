@@ -13,9 +13,10 @@ import time
 import pytest
 
 from lib import obsbench
-from lib.obsbench import REF_DB, SR, decode_rec, leak_count, log, log_count, log_lines, rms_db, wait_until
-from routing import (add_capture, check, inputs, mixer_setup, monitor_on, probe_twins, results, route, run_check,
-                     run_check_settled, wait_results)
+from lib.mixer import mixer_setup
+from lib.obsbench import REF_DB, leak_count, log, log_count, log_lines, record_marker_energy, wait_until
+from routing import (add_capture, check, inputs, monitor_on, probe_twins, results, route, run_check, run_check_settled,
+                     wait_results)
 
 SERIES = os.environ.get("BENCH_OBS_SERIES")
 
@@ -94,8 +95,7 @@ def test_check_negligible_bleed(bench):
 
 def test_check_noisy_input(bench):
     """R59: an input too loud to tell stays untested: noisy, never clean and never a leak."""
-    with mixer_setup(bench) as m:
-        m.play_noise("noisy", -15.0)
+    with mixer_setup(bench, "noise") as m:
         monitor_on(bench, "Virt", "virt")
         add_capture(bench, m, "loud", "pulse_output_capture", "noisy.monitor")
         reason, marker_db, _, result = run_check(bench)
@@ -177,14 +177,10 @@ def test_check_abort_bound(bench):
         wait_results(1)
         time.sleep(1)
         path = bench.stop_record()
-        rec = decode_rec(path)
+        ms, peak = record_marker_energy(path)
         os.remove(path)
-        frame = SR // 100
-        levels = [rms_db(rec[i:i + frame]) for i in range(0, len(rec) - frame, frame)]
-        loud = [x for x in levels if x > -70]
-        assert len(loud) * 10 <= 150, f"{len(loud) * 10} ms of the marker in the recording"
-        peak = max((abs(s) for s in rec), default=0)
-        assert obsbench.db(peak) <= -30.0 + 0.5, f"peak {obsbench.db(peak):.1f} dBFS"
+        assert ms <= 150, f"{ms} ms of the marker in the recording"
+        assert peak <= -30.0 + 0.5, f"peak {peak:.1f} dBFS"
 
 
 @pytest.mark.skipif(SERIES == "31", reason="OBS 31.1 has no deduplication")

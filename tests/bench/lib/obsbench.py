@@ -25,6 +25,7 @@ EVIDENCE_DIR = "/tmp/shots"  # copied next to the OBS logs by run.sh
 SEED = "/tmp/bench-seed.json"
 PROFILE = f"{CONFIG}/basic/profiles/bench/basic.ini"
 PROFILE_SEED = "/tmp/bench-profile-seed.ini"
+PLUGIN_CONFIG = f"{CONFIG}/plugin_config/jeetbot/config.json"
 MONITOR_SINK = "mon"
 SR = 48000
 REF_DB = -15.01  # monitor and recording level of the sine at fader 0 dB with stock monitoring
@@ -315,6 +316,13 @@ class Bench:
         """Puts the pristine seeded collection and profile back and selects the collection, so that the next test
         starts from them."""
         shutil.copy(PROFILE_SEED, PROFILE)
+        # the routing-check results the plugin keeps go too; its other settings stay
+        if os.path.exists(PLUGIN_CONFIG):
+            with open(PLUGIN_CONFIG) as f:
+                cfg = json.load(f)
+            cfg.pop("results", None)
+            with open(PLUGIN_CONFIG, "w") as f:
+                json.dump(cfg, f)
         for f in os.listdir(f"{CONFIG}/basic/scenes"):
             os.remove(f"{CONFIG}/basic/scenes/{f}")
         shutil.copy(SEED, f"{CONFIG}/basic/scenes/bench.json")
@@ -349,6 +357,15 @@ class Bench:
     def wait_state(self, source, state, ceiling=30):
         return wait_until(lambda: self.source_state(source) == state, ceiling=ceiling,
                           what=f"{source} in state {state}")
+
+    def set_profile(self, name):
+        """Switches to profile `name`, created first when it does not exist (OBS switches to a profile it creates), and
+        waits for the switch."""
+        if name in self.ws.get_profile_list().profiles:
+            self.ws.set_current_profile(name)
+        else:
+            self.ws.create_profile(name)
+        wait_until(lambda: self.ws.get_profile_list().current_profile_name == name, what=f"profile {name}")
 
     def set_monitoring_device(self, name, device_id):
         return self.bench_req("test_set_monitoring_device", {"name": name, "id": device_id})
@@ -490,12 +507,28 @@ class Bench:
         return self._baseline_leaks
 
 
+def profile_ini():
+    """The raw text of the bench profile's basic.ini."""
+    with open(PROFILE, errors="replace") as f:
+        return f.read()
+
+
 def profile_ini_section(name):
     """The raw text of section [name] of the bench profile's basic.ini, header line included; "" when absent."""
-    with open(PROFILE, errors="replace") as f:
-        text = f.read()
+    text = profile_ini()
     m = re.search(r"^\[" + re.escape(name) + r"\]\n(?:(?!\[).*\n?)*", text, re.M)
     return m.group(0) if m else ""
+
+
+def record_marker_energy(mkv, track=0):
+    """How much of a check's test sound a recording carries -> (milliseconds of audio track `track` above -70 dBFS RMS
+    in 10 ms frames, peak dBFS). A recording made with nothing else playing has (0, -200)."""
+    x = tracks.decode(mkv, track)
+    frame = SR // 100
+    n = len(x) // frame * frame
+    rms = (x[:n].reshape(-1, frame) ** 2).mean(axis=1) ** 0.5 if n else []
+    loud = sum(1 for v in rms if db(float(v)) > -70)
+    return loud * 10, db(float(abs(x).max())) if len(x) else -200.0
 
 
 # ---- latency helpers (the tests that use them are marked local) ----------------------------------------------

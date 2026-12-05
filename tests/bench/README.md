@@ -105,8 +105,14 @@ signals itself, in `asan.*`.
 - Tests that need the plugin's test interface (`bench_req`, vendor `jeetbot_bench`) need the bench hooks build.
 - `test_conflict.py`: the conflict with an output capture of the monitoring device (R14, R25, R31-R33, R48, R53); the level, the block and the leak are measured on `mon`, `mon2` and recording tracks 1 and 2.
 - `test_selftest.py`: the routing check (R56-R59, R69) on a mixer emulated with PulseAudio modules (`lib/mixer.py`:
-  sinks `virt`, `hw`, `streammix`, loopbacks of `virt` into the other two, the source `streammic`); `routing.py` holds
-  the setup around a test and reads the check's log lines. The mixer turns idle suspend off for the test and sets every
-  loopback's volume, which PulseAudio would otherwise restore from the last one.
+  sinks `virt`, `hw`, `streammix`, loopbacks of `virt` into the other two, the source `streammic`; variants `bleed`,
+  `noise`, `no_ears`, `named`). `mixer_setup(bench, kind)` (or the `mixer` fixture, its variant by indirect
+  parametrisation) loads it for one test and checks that `pactl list modules` is the same afterwards; `routing.py`
+  presses the buttons and reads the check's log lines. The mixer turns idle suspend off for the test and sets every
+  loopback's volume, which PulseAudio would otherwise restore from the last one. `test_mixer.py` checks the mixer
+  itself: every variant unloads cleanly, `streammic` works as a microphone, and an input off program and a private
+  output capture both get audio. `reset_config` also drops the check results the plugin keeps in its `config.json`.
+  `lib/obsbench.py` reads the profile (`profile_ini`, `profile_ini_section`), switches it (`Bench.set_profile`) and
+  measures how much of the test sound a recording carries (`record_marker_energy`).
 - `test_router.py`: "Enable" and "Undo" (R62-R68) on the same mixer: the move, the ask step, the profile's `[Audio]` keys
   and `[Jeetbot]` record, restart, user and profile switches, a lost device, stock sources after the move.
