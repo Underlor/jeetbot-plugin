@@ -3,22 +3,36 @@
 #ifdef _WIN32
 #include <windows.h>
 #include <mmdeviceapi.h>
+#include <propsys.h>
+#include <wchar.h>
 
 #include <util/bmem.h>
 #include <util/platform.h>
 
+namespace {
+
+// PKEY_Device_EnumeratorName, spelled out so that no extra import library is needed.
+const PROPERTYKEY kEnumeratorName = {{0xa45c254e, 0xdf1c, 0x4efd, {0x80, 0x20, 0x67, 0xd1, 0x46, 0xa8, 0x50, 0xe0}},
+				     24};
+
+IMMDeviceEnumerator *make_enumerator()
+{
+	IMMDeviceEnumerator *enumerator = nullptr;
+	if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
+				    reinterpret_cast<void **>(&enumerator))))
+		return nullptr;
+	return enumerator;
+}
+
 // COM is already initialised on the UI thread by libobs, so there is no CoInitializeEx here.
-std::string default_render_device_id()
+std::string default_endpoint(ERole role)
 {
 	std::string out;
-	IMMDeviceEnumerator *enumerator = nullptr;
+	IMMDeviceEnumerator *enumerator = make_enumerator();
 	IMMDevice *device = nullptr;
 	LPWSTR wide = nullptr;
 
-	HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
-				      reinterpret_cast<void **>(&enumerator));
-	if (SUCCEEDED(hr))
-		hr = enumerator->GetDefaultAudioEndpoint(eRender, eConsole, &device);
+	HRESULT hr = enumerator ? enumerator->GetDefaultAudioEndpoint(eRender, role, &device) : E_FAIL;
 	if (SUCCEEDED(hr))
 		hr = device->GetId(&wide);
 	if (SUCCEEDED(hr) && wide) {
@@ -36,6 +50,49 @@ std::string default_render_device_id()
 	if (enumerator)
 		enumerator->Release();
 	return out;
+}
+
+} // namespace
+
+std::string default_render_device_id()
+{
+	return default_endpoint(eConsole);
+}
+
+std::string default_comms_device_id()
+{
+	return default_endpoint(eCommunications);
+}
+
+bool endpoint_is_bt_hf(const std::string &id)
+{
+	bool hf = false;
+	wchar_t *wide = nullptr;
+	if (id.empty() || !os_utf8_to_wcs_ptr(id.c_str(), id.size(), &wide) || !wide)
+		return false;
+	IMMDeviceEnumerator *enumerator = make_enumerator();
+	IMMDevice *device = nullptr;
+	IPropertyStore *store = nullptr;
+	PROPVARIANT value;
+	PropVariantInit(&value);
+
+	HRESULT hr = enumerator ? enumerator->GetDevice(wide, &device) : E_FAIL;
+	if (SUCCEEDED(hr))
+		hr = device->OpenPropertyStore(STGM_READ, &store);
+	if (SUCCEEDED(hr))
+		hr = store->GetValue(kEnumeratorName, &value);
+	if (SUCCEEDED(hr) && value.vt == VT_LPWSTR && value.pwszVal)
+		hf = _wcsicmp(value.pwszVal, L"BTHHFENUM") == 0;
+
+	PropVariantClear(&value);
+	if (store)
+		store->Release();
+	if (device)
+		device->Release();
+	if (enumerator)
+		enumerator->Release();
+	bfree(wide);
+	return hf;
 }
 
 const char *output_capture_kind()
@@ -61,6 +118,16 @@ constexpr size_t kMonitorSuffixLen = 8;
 std::string default_render_device_id()
 {
 	return "";
+}
+
+std::string default_comms_device_id()
+{
+	return "";
+}
+
+bool endpoint_is_bt_hf(const std::string &)
+{
+	return false;
 }
 
 #ifdef __APPLE__

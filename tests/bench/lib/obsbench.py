@@ -490,6 +490,14 @@ class Bench:
         return self._baseline_leaks
 
 
+def profile_ini_section(name):
+    """The raw text of section [name] of the bench profile's basic.ini, header line included; "" when absent."""
+    with open(PROFILE, errors="replace") as f:
+        text = f.read()
+    m = re.search(r"^\[" + re.escape(name) + r"\]\n(?:(?!\[).*\n?)*", text, re.M)
+    return m.group(0) if m else ""
+
+
 # ---- latency helpers (the tests that use them are marked local) ----------------------------------------------
 def ensure_not_latched(stream, restart, limit=3):
     """On Pulse a monitor stream comes up latched (a constant extra delay) in 5-13 % of starts, and a resync is a new

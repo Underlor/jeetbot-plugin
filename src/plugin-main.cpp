@@ -88,6 +88,8 @@ bool obs_module_load(void)
 		[] {
 			if (g_controller)
 				g_controller->reconcile_all();
+			if (g_router)
+				g_router->tick();
 		},
 		[] { obs_frontend_save(); });
 	g_controller = std::make_unique<Controller>(*g_ui, [] { dock_changed(); }, [] { g_ui->request_save(); });
@@ -125,7 +127,7 @@ void obs_module_unload(void)
 	if (g_controller)
 		g_controller->conflict_watch().stop();
 	dock_destroy();
-	// A test under way stops here.
+	// A test under way stops here and the monitoring device goes back if a move was under way.
 	if (g_router)
 		g_router->stop();
 

@@ -1,0 +1,249 @@
+""""Enable" and "Undo" (R62-R68): moving OBS monitoring to a device no input hears and the streamer hears, through
+libobs and the profile's [Audio] keys, with an undo record in the profile's [Jeetbot] section. The mixer is the one of
+test_selftest.py: monitoring on `virt`, which the "headset" `hw` and the "stream bus" `streammix` both get by loopback;
+`streammic` takes the stream bus as a microphone, so the stream hears what monitoring plays until monitoring moves."""
+import os
+import time
+
+import pytest
+
+from lib import obsbench
+from lib.obsbench import REF_DB, log, log_count, log_lines, profile_ini_section, wait_until
+from routing import add_capture, ears, mixer_setup, monitor_on, probe_twins, route, route_ends
+
+SERIES = os.environ.get("BENCH_OBS_SERIES")
+
+
+def leaking_mixer(bench, m):
+    monitor_on(bench, "Virt", "virt")
+    add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+
+
+# [Audio] keys OBS gives a default, which any save of the profile writes (OBSBasic::InitBasicConfigDefaults)
+OBS_AUDIO_DEFAULTS = {"MonitoringDeviceName", "MonitoringDeviceId", "SampleRate", "ChannelSetup", "MeterDecayRate",
+                      "PeakMeterType"}
+
+
+def media_state(bench):
+    return bench.ws.get_media_input_status("media").media_state
+
+
+def ini_items(section):
+    """The key=value lines of one section as profile_ini_section gives it -> a dict."""
+    return dict(line.split("=", 1) for line in section.splitlines()[1:] if "=" in line)
+
+
+def device(bench):
+    return bench.state()["device"]["id"]
+
+
+def undo(bench):
+    return bench.bench_req("monitor_route_undo")
+
+
+def test_route_mixer(bench):
+    """R62: the check finds the stream bus hearing the monitoring device, the ears probe finds the headset hearing it,
+    and "Enable" moves monitoring to the headset, which no input hears; libobs and the profile both say so, and the
+    undo record is written."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        assert route(bench) == "routed"
+        assert ears()["Headset"][0] == "yes"
+        assert log_lines(r'route: try "Headset" id=hw why=ears -> pass')
+        assert log_lines(r'route: set "Headset" id=hw from "Virt" id=virt had_keys=')
+        assert device(bench) == "hw"
+        audio = profile_ini_section("Audio")
+        assert "MonitoringDeviceId=hw\n" in audio and "MonitoringDeviceName=Headset\n" in audio
+        record = profile_ini_section("Jeetbot")
+        for line in ("RoutedFromName=Virt", "RoutedFromId=virt", "RoutedToId=hw"):
+            assert line + "\n" in record, record
+
+
+def test_route_no_candidate(bench):
+    """R62: no device to move to (nothing else hears the monitoring device, and no name suggests one): monitoring
+    stays where it was and the profile is not written."""
+    monitor_on(bench, "Monitor2", "mon2")
+    add_capture(bench, None, "desk", "pulse_output_capture", "mon2.monitor")
+    before = profile_ini_section("Audio")
+    assert route(bench) == "no_candidate"
+    assert device(bench) == "mon2"
+    assert profile_ini_section("Audio") == before and profile_ini_section("Jeetbot") == ""
+    assert not log_lines(r"route: set ")
+
+
+def _ask(bench, heard):
+    n = log_count("route: ask ")
+    wait_until(lambda: log_count("route: ask ") > n, what="the ask step")
+    time.sleep(0.5)
+    assert bench.bench_req("test_answer", {"heard": heard}) == {"ok": True}
+
+
+def test_route_ask_path(bench):
+    """R63: a device without measured proof (same product name as the monitoring device) is tried only after the
+    question: "no" goes on to the next and in the end back to where it was; "yes" lets the measurement decide."""
+    with mixer_setup(bench, "named") as m:
+        monitor_on(bench, "Speakers (Bench Nova)", "virt")
+        add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+
+        n = len(route_ends())
+        assert bench.bench_req("monitor_route") == {"ok": True}
+        _ask(bench, False)
+        wait_until(lambda: len(route_ends()) > n, ceiling=60, what="the end of Enable")
+        assert route_ends()[-1] == "no_pass"
+        assert log_lines(r'route: try "Headset \(Bench Nova Chat\)" id=hw why=same-product -> asked-no')
+        assert log_lines(r"check: chime played")
+        assert device(bench) == "virt" and profile_ini_section("Jeetbot") == ""
+
+        n = len(route_ends())
+        assert bench.bench_req("monitor_route") == {"ok": True}
+        _ask(bench, True)
+        wait_until(lambda: len(route_ends()) > n, ceiling=60, what="the end of Enable")
+        assert route_ends()[-1] == "routed"
+        assert log_lines(r'route: try "Headset \(Bench Nova Chat\)" id=hw why=same-product -> pass')
+        assert device(bench) == "hw"
+
+
+@pytest.mark.parametrize("keys", ["absent", "present"])
+def test_route_undo_exact(bench, keys):
+    """R64: "Undo" puts the profile's [Audio] section back - every key with its value from before - removes the record
+    and moves monitoring back to the exact name and id; twice in a row. libobs keeps every default OBS sets as a user
+    value too (config_set_item_default), so the monitoring keys always count as set, and any save of the profile, OBS's
+    own included, writes OBS's [Audio] defaults; the section may gain those, nothing else. Here monitoring was moved to
+    virt without the profile keys, so with keys absent "Undo" writes virt's."""
+    with mixer_setup(bench) as m:
+        if keys == "present":
+            bench.stop_obs()
+            with open(obsbench.PROFILE) as f:
+                text = f.read()
+            with open(obsbench.PROFILE, "w") as f:
+                f.write(text.replace("[Audio]\n", "[Audio]\nMonitoringDeviceName=Virt\nMonitoringDeviceId=virt\n", 1))
+            bench.restart_obs()
+        leaking_mixer(bench, m)
+        for _ in range(2):
+            before = profile_ini_section("Audio")
+            assert route(bench) == "routed"
+            assert profile_ini_section("Audio") != before
+            assert undo(bench) == {"ok": True}
+            after = ini_items(profile_ini_section("Audio"))
+            expected = dict(ini_items(before), MonitoringDeviceName="Virt", MonitoringDeviceId="virt")
+            assert {k: after.get(k) for k in expected} == expected
+            assert set(after) - set(expected) <= OBS_AUDIO_DEFAULTS
+            assert ini_items(profile_ini_section("Jeetbot")) == {}  # libobs removes keys, never a section
+            assert device(bench) == "virt"
+            assert log_lines(r'route: undo -> "Virt" id=virt')
+        assert undo(bench) == {"ok": False, "error": "no_record"}
+
+
+def test_route_restart_persists(bench):
+    """R62: after a restart OBS opens the routed device from the profile, OBS's own save kept the record, and
+    "Undo" still works."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        assert route(bench) == "routed"
+        bench.restart_obs()
+        assert device(bench) == "hw"
+        assert "RoutedToId=hw\n" in profile_ini_section("Jeetbot")
+        assert log_lines(r"route: record to=hw current=hw valid=1")
+        assert undo(bench) == {"ok": True}
+        assert device(bench) == "virt"
+
+
+def test_route_user_takes_over(bench):
+    """R67: the user picks another device after the move: the record no longer counts, there is nothing to undo."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        assert route(bench) == "routed"
+        monitor_on(bench, "Monitor2", "mon2")
+        assert undo(bench) == {"ok": False, "error": "no_record"}
+        assert device(bench) == "mon2"
+
+
+def test_route_profile_switch(bench):
+    """R68: another profile brings its own device and no record; switching back brings the routed device and its
+    undo."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        assert route(bench) == "routed"
+        bench.ws.create_profile("other")  # creates it and switches to it
+        wait_until(lambda: bench.ws.get_profile_list().current_profile_name == "other", what="profile other")
+        wait_until(lambda: device(bench) != "hw", what="the other profile's device")
+        assert undo(bench) == {"ok": False, "error": "no_record"}
+        bench.ws.set_current_profile("bench")
+        wait_until(lambda: bench.ws.get_profile_list().current_profile_name == "bench", what="profile bench")
+        wait_until(lambda: device(bench) == "hw", what="the routed device back")
+        assert undo(bench) == {"ok": True}
+        assert device(bench) == "virt"
+        bench.ws.remove_profile("other")
+
+
+def test_routed_device_lost(bench):
+    """R66: the routed device goes away: the plugin says so and reverts nothing; it says so again when it is back."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        assert route(bench) == "routed"
+        m.unload_sink("hw")
+        wait_until(lambda: log_lines(r'route: device "Headset" id=hw missing'), what="the missing line")
+        assert device(bench) == "hw" and "RoutedToId=hw\n" in profile_ini_section("Jeetbot")
+        m.reload_sink("hw")
+        wait_until(lambda: log_lines(r'route: device "Headset" id=hw back'), what="the back line")
+
+
+def test_stock_sources_after_route(bench):
+    """R65: a source on OBS's own monitoring moves with it: after the move it reaches the recording once, at its own
+    fader (before, an output capture of the monitoring device recorded it too)."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "desk", "pulse_output_capture", "virt.monitor")
+        bench.add_media("media")
+        bench.ws.set_input_audio_monitor_type("media", "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
+        if SERIES != "31":  # 32+: deduplication keeps it single before the move too
+            assert bench.measure()[1] == pytest.approx(REF_DB, abs=1.0)
+        # a sine under the marker makes the capture noisy and the check stops: pause it (mute does not reach OBS's
+        # monitoring, and a pause sent before the media plays is lost)
+        wait_until(lambda: media_state(bench) == "OBS_MEDIA_STATE_PLAYING", what="the media playing")
+        bench.ws.trigger_media_input_action("media", "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_PAUSE")
+        wait_until(lambda: media_state(bench) == "OBS_MEDIA_STATE_PAUSED", what="the media paused")
+        assert route(bench) == "routed"
+        assert device(bench) != "virt"
+        bench.ws.trigger_media_input_action("media", "OBS_WEBSOCKET_MEDIA_INPUT_ACTION_PLAY")
+        # a resumed media source reads a few dB low for some seconds, as after any re-activation: poll the level
+        levels = []
+        wait_until(lambda: levels.append(bench.measure(seconds=2)[1]) or abs(levels[-1] - REF_DB) <= 0.5,
+                   ceiling=40, what=f"the recording at {REF_DB} dB")
+
+
+def test_route_refused_while_recording(bench):
+    """R57, decision of the move: "Enable" does nothing while a recording runs."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        bench.ws.start_record()
+        wait_until(lambda: bench.ws.get_record_status().output_active, what="recording")
+        assert bench.bench_req("monitor_route") == {"ok": False, "error": "recording"}
+        bench.stop_record()
+        assert probe_twins() == 0 and route_ends() == [] and not log_lines(r"route: start")
+        assert device(bench) == "virt"
+
+
+def test_undo_while_recording(bench):
+    """R64: "Undo" works while live, and the twin never plays into the device the recording takes: the recording has
+    the source at its fader level all the way through the switch."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        add_capture(bench, m, "desk", "pulse_output_capture", "virt.monitor")
+        bench.add_media("media")
+        bench.wait_state("media", "off")
+        assert route(bench) == "routed"
+        assert bench.set_own("media", -10) == {"ok": True}
+        bench.wait_state("media", "own")
+        time.sleep(2)
+        bench.ws.start_record()
+        time.sleep(2)
+        assert undo(bench) == {"ok": True}
+        time.sleep(3)
+        path = bench.stop_record()
+        rec = obsbench.decode_rec(path)
+        os.remove(path)
+        win = obsbench.SR // 10
+        levels = [obsbench.rms_db(rec[i:i + win]) for i in range(obsbench.SR, len(rec) - win, win)]
+        assert all(abs(x - REF_DB) <= 1.0 for x in levels), [round(x, 1) for x in levels]
+        assert log_count("route: undo -> ") == 1

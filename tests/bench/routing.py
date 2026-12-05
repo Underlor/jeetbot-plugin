@@ -1,12 +1,12 @@
-"""What the routing-check tests share: the mixer setup around a test, the button, and the log lines the plugin writes
-for each check (they are what the tests read)."""
+"""What the routing-check and "Enable" tests share: the mixer setup around a test, the buttons, and the log lines the
+plugin writes for each check and each routing step (they are what the tests read)."""
 import contextlib
 import re
 import time
 
 from lib import obsbench
 from lib.mixer import Mixer, modules
-from lib.obsbench import log, log_count, wait_until
+from lib.obsbench import log, log_count, log_lines, wait_until
 
 RESULT_RE = re.compile(r"\[jeetbot\] check: (\w+) marker=(\S+)/(\S+) result=(\w+)")
 INPUT_RE = re.compile(r'\[jeetbot\] check input "([^"]*)" \((\S+)\) dev=(\S*) -> (\w+) gain=(\S+) lag_ms=(\S+) snr=(\S+)')
@@ -104,3 +104,14 @@ def run_check_settled(bench):
 def probe_twins():
     return log_count("probe twin created")
 
+
+def route_ends():
+    return [ln.split("route: end -> ", 1)[1].strip() for ln in log_lines(r"\] route: end -> ")]
+
+
+def route(bench, ceiling=60):
+    """Presses "Enable" and waits for the move to end -> how it ended (routed, no_candidate, no_pass, ...)."""
+    n = len(route_ends())
+    assert bench.bench_req("monitor_route") == {"ok": True}
+    wait_until(lambda: len(route_ends()) > n, ceiling=ceiling, what="the end of Enable")
+    return route_ends()[-1]

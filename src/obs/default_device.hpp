@@ -5,6 +5,11 @@
 // Id of the default render endpoint, UTF-8, in the form libobs compares it in.
 // "" on failure and on platforms where the ids are not Windows endpoint ids. T-UI only.
 std::string default_render_device_id();
+// The same for the default communications endpoint (a Game/Chat headset puts Chat there). T-UI only.
+std::string default_comms_device_id();
+// Whether the render endpoint with this id is a Bluetooth Hands-Free one (enumerated by BTHHFENUM). false where
+// the system does not tell. T-UI only.
+bool endpoint_is_bt_hf(const std::string &id);
 
 // The output-capture source type of this platform, "" where there is none the self-test can use.
 const char *output_capture_kind();

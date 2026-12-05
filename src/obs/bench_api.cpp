@@ -47,7 +47,8 @@ obs_websocket_vendor g_vendor = nullptr;
 
 const char *const kRequests[] = {"monitor_get_state", "monitor_set_source", "test_set_monitoring_device",
 				 "monitor_resync",    "test_pause",         "test_set_tick",
-				 "monitor_check"};
+				 "monitor_check",     "monitor_route",      "monitor_route_undo",
+				 "test_answer"};
 
 struct Outcome {
 	bool ok = false;
@@ -274,7 +275,7 @@ void test_set_tick(obs_data_t *request, obs_data_t *response, void *)
 	       }));
 }
 
-// The routing check's button: the answer is "" (ok) or why the button did nothing.
+// The routing buttons: the answer is "" (ok) or why the button did nothing.
 void router_button(obs_data_t *response, std::string (*press)(Router &))
 {
 	answer(response, run_on_ui([press] {
@@ -288,6 +289,29 @@ void router_button(obs_data_t *response, std::string (*press)(Router &))
 void check(obs_data_t *, obs_data_t *response, void *)
 {
 	router_button(response, [](Router &r) { return r.check(); });
+}
+
+void route(obs_data_t *, obs_data_t *response, void *)
+{
+	router_button(response, [](Router &r) { return r.route(); });
+}
+
+void route_undo(obs_data_t *, obs_data_t *response, void *)
+{
+	router_button(response, [](Router &r) { return r.undo(); });
+}
+
+// The ask step: presses [Play] when it waits for that, then [Yes] or [No].
+void test_answer(obs_data_t *request, obs_data_t *response, void *)
+{
+	const bool heard = obs_data_get_bool(request, "heard");
+	answer(response, run_on_ui([heard] {
+		       if (!g_router)
+			       return Outcome{false, "unloaded"};
+		       if (g_router->step() == Router::Step::AskPlay && !g_router->play())
+			       return Outcome{false, "not_played"};
+		       return g_router->answer(heard) ? Outcome{true, ""} : Outcome{false, "not_asking"};
+	       }));
 }
 
 } // namespace
@@ -312,6 +336,9 @@ void bench_api_register(Controller &controller, Router &router, Dispatcher &ui)
 	obs_websocket_vendor_register_request(vendor, "test_pause", test_pause, nullptr);
 	obs_websocket_vendor_register_request(vendor, "test_set_tick", test_set_tick, nullptr);
 	obs_websocket_vendor_register_request(vendor, "monitor_check", check, nullptr);
+	obs_websocket_vendor_register_request(vendor, "monitor_route", route, nullptr);
+	obs_websocket_vendor_register_request(vendor, "monitor_route_undo", route_undo, nullptr);
+	obs_websocket_vendor_register_request(vendor, "test_answer", test_answer, nullptr);
 	jb_log(LOG_INFO, "bench interface registered");
 }
 

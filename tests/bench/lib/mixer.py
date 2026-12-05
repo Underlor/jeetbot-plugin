@@ -85,7 +85,7 @@ class Mixer:
         return self
 
     def unload_sink(self, sink):
-        """Takes one sink away, as an unplugged device -> nothing; `reload_sink` brings it back."""
+        """Takes one sink away, as an unplugged device (R66) -> nothing; `reload_sink` brings it back."""
         unload(self.modules.pop(sink))
 
     def reload_sink(self, sink):

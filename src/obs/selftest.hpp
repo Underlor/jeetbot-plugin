@@ -52,6 +52,8 @@ struct Listener {
 // The capture callback of every listened input and ears probe; `listener` is the Listener it was added with.
 void listen_cb(void *listener, obs_source_t *src, const audio_data *ad, bool muted);
 
+// T-UI. What OBS lists as monitoring devices (Settings -> Advanced shows the same list), with the Hands-Free flag.
+std::vector<jbm::Endpoint> monitoring_endpoints();
 // T-UI. "default" always counts as listed.
 bool monitoring_listed(const std::string &id);
 

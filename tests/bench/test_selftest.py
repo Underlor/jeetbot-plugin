@@ -14,7 +14,7 @@ import pytest
 
 from lib import obsbench
 from lib.obsbench import REF_DB, SR, decode_rec, leak_count, log, log_count, log_lines, rms_db, wait_until
-from routing import (add_capture, check, inputs, mixer_setup, monitor_on, probe_twins, results, run_check,
+from routing import (add_capture, check, inputs, mixer_setup, monitor_on, probe_twins, results, route, run_check,
                      run_check_settled, wait_results)
 
 SERIES = os.environ.get("BENCH_OBS_SERIES")
@@ -185,6 +185,23 @@ def test_check_abort_bound(bench):
         assert len(loud) * 10 <= 150, f"{len(loud) * 10} ms of the marker in the recording"
         peak = max((abs(s) for s in rec), default=0)
         assert obsbench.db(peak) <= -30.0 + 0.5, f"peak {obsbench.db(peak):.1f} dBFS"
+
+
+@pytest.mark.skipif(SERIES == "31", reason="OBS 31.1 has no deduplication")
+def test_dedup_slot_untouched(bench):
+    """R69: a check with ears probes leaves core's deduplication alone: no probe ever takes the slot, and a
+    stock-monitored source with an output capture of the monitoring device is still recorded once."""
+    monitor_on(bench, "Monitor2", "mon2")
+    add_capture(bench, None, "desk", "pulse_output_capture", "mon2.monitor")
+    bench.add_media("media")
+    bench.ws.set_input_audio_monitor_type("media", "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
+    assert route(bench) == "no_candidate"  # one check, with a probe on `mon`, and nothing moved
+    assert ", 1 ears probes" in log()
+    text = log()
+    assert "Deduplication logic stopped" not in text
+    assert not [ln for ln in text.splitlines() if "Device for 'Audio Output Capture'" in ln and "Jeetbot" in ln]
+    _, rec = bench.measure()
+    assert rec == pytest.approx(REF_DB, abs=1.0), f"recording {rec:.2f} dB: the source reaches it twice"
 
 
 def test_check_input_removed_mid_test(bench):

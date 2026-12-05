@@ -108,3 +108,5 @@ signals itself, in `asan.*`.
   sinks `virt`, `hw`, `streammix`, loopbacks of `virt` into the other two, the source `streammic`); `routing.py` holds
   the setup around a test and reads the check's log lines. The mixer turns idle suspend off for the test and sets every
   loopback's volume, which PulseAudio would otherwise restore from the last one.
+- `test_router.py`: "Enable" and "Undo" (R62-R68) on the same mixer: the move, the ask step, the profile's `[Audio]` keys
+  and `[Jeetbot]` record, restart, user and profile switches, a lost device, stock sources after the move.

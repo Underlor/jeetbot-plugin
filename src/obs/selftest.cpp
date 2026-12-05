@@ -99,6 +99,14 @@ float rms_db(const float *p, size_t n)
 
 } // namespace
 
+std::vector<jbm::Endpoint> monitoring_endpoints()
+{
+	std::vector<jbm::Endpoint> out = listed_endpoints();
+	for (jbm::Endpoint &e : out)
+		e.is_bt_hf = endpoint_is_bt_hf(e.id);
+	return out;
+}
+
 bool monitoring_listed(const std::string &id)
 {
 	if (id == "default")
