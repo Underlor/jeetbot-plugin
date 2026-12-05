@@ -54,14 +54,6 @@ const char *class_name(jbm::InputClass c)
 	return "?";
 }
 
-std::string setting(obs_source_t *src, const char *key)
-{
-	obs_data_t *settings = obs_source_get_settings(src);
-	std::string v = settings ? obs_data_get_string(settings, key) : "";
-	obs_data_release(settings);
-	return v;
-}
-
 std::vector<jbm::Endpoint> listed_endpoints()
 {
 	std::vector<jbm::Endpoint> out;
@@ -73,18 +65,6 @@ std::vector<jbm::Endpoint> listed_endpoints()
 		},
 		&out);
 	return out;
-}
-
-jbm::MonKey current_mon()
-{
-	const char *name = nullptr;
-	const char *id = nullptr;
-	obs_get_audio_monitoring_device(&name, &id);
-	jbm::MonKey k;
-	k.id = id ? id : "";
-	if (k.id == "default")
-		k.resolved_default = default_render_device_id();
-	return k;
 }
 
 float rms_db(const float *p, size_t n)
@@ -143,8 +123,7 @@ SelfTest::~SelfTest()
 	abort("unload");
 }
 
-// The capture set: public inputs that record a device. Output and application captures carry
-// OBS_SOURCE_DO_NOT_SELF_MONITOR, input captures a device_id; media, browser and image sources have neither.
+// The capture set: public inputs that record a device (capture_input_key).
 void SelfTest::gather_inputs()
 {
 	std::vector<std::string> uuids;
@@ -163,19 +142,10 @@ void SelfTest::gather_inputs()
 		obs_source_t *src = obs_get_source_by_uuid(uuid.c_str());
 		if (!src)
 			continue;
-		const bool self_monitor_flag = obs_source_get_output_flags(src) & OBS_SOURCE_DO_NOT_SELF_MONITOR;
-		std::string device = setting(src, "device_id");
-		if (device.empty() && self_monitor_flag)
-			device = setting(src, "window"); // application audio capture
-		if ((self_monitor_flag || !device.empty()) && !obs_source_removed(src)) {
-			Target t;
+		Target t;
+		if (capture_input_key(src, t.key)) {
 			t.uuid = uuid;
 			t.name = obs_source_get_name(src) ? obs_source_get_name(src) : "";
-			t.key.uuid = uuid;
-			t.key.kind = obs_source_get_id(src) ? obs_source_get_id(src) : "";
-			t.key.device_or_window = device;
-			if (device == "default" && self_monitor_flag)
-				t.key.resolved_default = default_render_device_id();
 			targets_.push_back(std::move(t));
 		}
 		obs_source_release(src);
@@ -214,7 +184,7 @@ bool SelfTest::start(const Request &req, Done done)
 	done_ = std::move(done);
 	reason_ = req.reason;
 	targets_.clear();
-	mon_ = current_mon();
+	mon_ = monitoring_key();
 	marker_db_ = -INFINITY;
 	played_ = 0;
 
@@ -245,7 +215,7 @@ bool SelfTest::chime(std::function<void(bool)> done)
 	chime_done_ = std::move(done);
 	reason_ = "chime";
 	targets_.clear();
-	mon_ = current_mon();
+	mon_ = monitoring_key();
 	marker_db_ = -INFINITY;
 	played_ = 0;
 	return begin("chime");
@@ -423,7 +393,7 @@ bool SelfTest::sleep_until(uint64_t ns)
 	}
 }
 
-void SelfTest::emit(const float *mono, size_t frames)
+void SelfTest::send_chunk(const float *mono, size_t frames)
 {
 	obs_source_audio a = {};
 	for (size_t c = 0; c < channels_ && c < MAX_AV_PLANES; c++)
@@ -451,11 +421,11 @@ bool SelfTest::play(const std::vector<float> &samples)
 			for (size_t i = 0; i < n; i++)
 				fade[i] *= 1.0f - float(i + 1) / float(n);
 			if (n)
-				emit(fade.data(), n);
+				send_chunk(fade.data(), n);
 			return false;
 		}
 		const size_t n = std::min(kChunkFrames, samples.size() - pos);
-		emit(samples.data() + pos, n);
+		send_chunk(samples.data() + pos, n);
 		pos += n;
 		played_ = pos;
 		next += uint64_t(n) * 1000000000ull / rate_;

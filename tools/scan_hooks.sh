@@ -13,6 +13,7 @@ strings=(
   test_set_tick
   monitor_check
   monitor_route
+  monitor_route_undo
   test_answer
   JEETBOT_BENCH_IGNORE_CONFLICT
   obs_websocket_api_get_ph

@@ -28,6 +28,7 @@
 #include <set>
 
 #include "obs/config.hpp"
+#include "obs/router.hpp"
 #include "ui/source_row.hpp"
 
 namespace {
@@ -84,7 +85,7 @@ int plural_index(int n)
 	return n == 1 ? 0 : 2;
 }
 
-// prefix is "Needs.Count" or "Banner.Count"; the three keys under it hold the forms with %1 for the number.
+// prefix is "Needs.Count"; the three keys under it hold the forms with %1 for the number.
 QString count_text(const std::string &prefix, int n)
 {
 	static const char *const suffix[] = {".One", ".Few", ".Many"};
@@ -114,7 +115,10 @@ template<typename Map> int sorted_index(const std::vector<std::string> &order, c
 
 } // namespace
 
-MonitorDock::MonitorDock(Controller &controller) : QWidget(nullptr), controller_(&controller)
+MonitorDock::MonitorDock(Controller &controller, Router &router)
+	: QWidget(nullptr),
+	  controller_(&controller),
+	  router_(&router)
 {
 	auto *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(4, 4, 4, 4);
@@ -136,6 +140,9 @@ MonitorDock::MonitorDock(Controller &controller) : QWidget(nullptr), controller_
 	});
 	connect(guide, &QToolButton::clicked, this, [] { open_guide(); });
 
+	build_routing();
+	outer->addWidget(routing_);
+
 	auto *scroll = new QScrollArea;
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
@@ -146,24 +153,6 @@ MonitorDock::MonitorDock(Controller &controller) : QWidget(nullptr), controller_
 	col->setSpacing(4);
 	scroll->setWidget(content);
 	outer->addWidget(scroll, 1);
-
-	banner_ = new QFrame;
-	banner_->setObjectName("jbBanner");
-	// The one place with colours of our own: a warning. Translucent, so it reads on any theme.
-	banner_->setStyleSheet(
-		"#jbBanner { border: 1px solid #d9822b; border-radius: 3px; background: rgba(217, 130, 43, 45); }");
-	auto *banner_col = new QVBoxLayout(banner_);
-	banner_col->setContentsMargins(6, 4, 6, 4);
-	banner_text_ = new QLabel;
-	banner_text_->setWordWrap(true);
-	banner_text_->setTextFormat(Qt::PlainText);
-	auto *help = new QPushButton(jb_tr("Banner.Help"));
-	help->setAutoDefault(true); // Enter presses it, as Space does
-	banner_col->addWidget(banner_text_);
-	banner_col->addWidget(help, 0, Qt::AlignRight);
-	banner_->setVisible(false);
-	col->addWidget(banner_);
-	connect(help, &QPushButton::clicked, this, [] { open_guide(); });
 
 	empty_ = new QLabel(jb_tr("Empty"));
 	empty_->setEnabled(false);
@@ -220,6 +209,51 @@ QSize MonitorDock::sizeHint() const
 void MonitorDock::detach()
 {
 	controller_ = nullptr;
+	router_ = nullptr;
+}
+
+// One frame under the header, above the rows: its place never moves, and its height changes with its state only.
+void MonitorDock::build_routing()
+{
+	routing_ = new QFrame;
+	routing_->setObjectName("jbRouting");
+	auto *col = new QVBoxLayout(routing_);
+	col->setContentsMargins(6, 4, 6, 4);
+	col->setSpacing(2);
+	routing_text_ = new QLabel;
+	routing_text_->setWordWrap(true);
+	routing_text_->setTextFormat(Qt::PlainText);
+	col->addWidget(routing_text_);
+
+	auto *buttons = new QHBoxLayout;
+	buttons->addStretch(1);
+	auto button = [this, buttons](const char *key, std::function<void(Router &)> press) {
+		auto *b = new QPushButton(jb_tr(key));
+		b->setAutoDefault(true); // Enter presses it, as Space does
+		buttons->addWidget(b);
+		connect(b, &QPushButton::clicked, this, [this, press] {
+			if (router_)
+				press(*router_);
+		});
+		return b;
+	};
+	// R56: a test sound plays only from these clicks, under the warning line that is on screen before them
+	check_ = button("Routing.Check", [](Router &r) { r.check(); });
+	enable_ = button("Routing.Enable", [](Router &r) { r.route(); });
+	play_ = button("Routing.Play", [](Router &r) { r.play(); });
+	yes_ = button("Routing.Yes", [](Router &r) { r.answer(true); });
+	no_ = button("Routing.No", [](Router &r) { r.answer(false); });
+	undo_ = button("Routing.Undo", [](Router &r) { r.undo(); });
+	more_ = button("Routing.More", [](Router &) { open_guide(); });
+	howto_ = button("Routing.HowTo", [](Router &) { open_guide(); });
+	col->addLayout(buttons);
+
+	routing_warn_ = new QLabel;
+	routing_warn_->setWordWrap(true);
+	routing_warn_->setTextFormat(Qt::PlainText);
+	routing_warn_->setEnabled(false);
+	routing_warn_->setAlignment(Qt::AlignRight);
+	col->addWidget(routing_warn_);
 }
 
 void MonitorDock::request_render()
@@ -256,26 +290,110 @@ void MonitorDock::render()
 		return r.row == jbm::RowState::NeedsSetup;
 	}));
 	needs_warning_ = snap->unrouted_unheard;
-	render_banner(*snap, needs_count_);
+	render_routing(*snap);
 	render_rows(*snap);
 	render_needs(*snap);
 	empty_->setVisible(rows_.empty() && needs_rows_.empty());
 }
 
-void MonitorDock::render_banner(const Snapshot &snap, int needs_count)
+void MonitorDock::render_routing(const Snapshot &snap)
 {
-	banner_->setVisible(snap.conflict);
-	if (!snap.conflict)
-		return;
-	const QString src = QString::fromStdString(snap.conflict_source);
-	QStringList steps;
-	if (needs_count > 0) // step 1 is left out when there is nothing to tick
-		steps << jb_tr("Banner.Step.Setup").arg(count_text("Banner.Count", needs_count));
-	steps << jb_tr("Banner.Step.Ear");
-	steps << jb_tr("Banner.Step.Mute").arg(src);
-	for (int i = 0; i < steps.size(); ++i)
-		steps[i] = QString::number(i + 1) + ") " + steps[i];
-	banner_text_->setText(jb_tr("Banner.Head").arg(src) + " " + steps.join("; ") + ".");
+	using L = jbm::RoutingLine;
+	const RoutingView &v = snap.routing;
+	QString text;
+	switch (v.line) {
+	case L::Unchecked:
+		text = jb_tr("Routing.Unchecked");
+		break;
+	case L::Hint:
+		text = jb_tr("Routing.Hint");
+		break;
+	case L::Checking:
+		text = jb_tr("Routing.Checking");
+		break;
+	case L::Blocked:
+		break; // the stop text below is the whole line
+	case L::Clean:
+		break; // nothing to say: the line is hidden
+	case L::LeakFix:
+		text = jb_tr("Routing.LeakFix");
+		break;
+	case L::LeakOnly:
+		text = jb_tr("Routing.LeakOnly");
+		break;
+	case L::Asking:
+		text = jb_tr(v.ask_answer ? "Routing.AskAnswer" : "Routing.AskPlay");
+		break;
+	case L::Routed:
+		text = jb_tr("Routing.Routed").arg(QString::fromStdString(v.route_device));
+		if (v.stock_note)
+			text += " " + jb_tr("Routing.StockNote");
+		break;
+	case L::Missing:
+		text = jb_tr("Routing.Missing").arg(QString::fromStdString(v.route_device));
+		break;
+	case L::Noisy:
+		text = jb_tr("Routing.Noisy").arg(QString::fromStdString(v.noisy_input));
+		break;
+	}
+
+	const char *stop = nullptr; // R57: what to stop before a test sound may play
+	switch (v.blocked_by) {
+	case jbm::OutputKind::Stream:
+		stop = "Routing.Blocked.Stream";
+		break;
+	case jbm::OutputKind::Recording:
+		stop = "Routing.Blocked.Recording";
+		break;
+	case jbm::OutputKind::ReplayBuffer:
+		stop = "Routing.Blocked.ReplayBuffer";
+		break;
+	case jbm::OutputKind::Other:
+		stop = "Routing.Blocked.Output";
+		break;
+	case jbm::OutputKind::None:
+		break;
+	}
+	if (v.line == L::Blocked)
+		text = stop ? jb_tr(stop) : QString();
+
+	const bool leak = v.line == L::LeakFix || v.line == L::LeakOnly;
+	const bool asking = v.line == L::Asking;
+	const bool check = v.line == L::Unchecked || v.line == L::Hint || v.line == L::Noisy || v.line == L::LeakOnly;
+	const bool enable = v.line == L::LeakFix;
+	const bool play = asking && !v.ask_answer;
+	check_->setVisible(check);
+	enable_->setVisible(enable);
+	more_->setVisible(enable);
+	howto_->setVisible(v.line == L::LeakOnly);
+	play_->setVisible(play);
+	yes_->setVisible(asking && v.ask_answer);
+	no_->setVisible(asking && v.ask_answer);
+	undo_->setVisible(v.line == L::Routed || v.line == L::Missing); // R64: also while live
+	// Nothing that plays a sound while an output carries audio; the line under the buttons says what to stop.
+	const bool live = stop != nullptr;
+	check_->setEnabled(!live);
+	enable_->setEnabled(!live);
+	play_->setEnabled(!live);
+
+	QString warn;
+	if (live && (check || enable || play))
+		warn = jb_tr(stop);
+	else if (enable)
+		warn = jb_tr("Routing.WarnEnable");
+	else if (check)
+		warn = jb_tr("Routing.Warn");
+	routing_warn_->setText(warn);
+	routing_warn_->setVisible(!warn.isEmpty());
+
+	routing_text_->setText(text);
+	routing_->setAccessibleName(text);
+	routing_->setVisible(!text.isEmpty());
+	// The one place with colours of our own: a warning. Translucent, so it reads on any theme.
+	routing_->setStyleSheet(leak || v.line == L::Missing
+					? "#jbRouting { border: 1px solid #d9822b; border-radius: 3px; "
+					  "background: rgba(217, 130, 43, 45); }"
+					: "");
 }
 
 void MonitorDock::render_rows(const Snapshot &snap)
@@ -386,9 +504,9 @@ void on_frontend_event(enum obs_frontend_event event, void *)
 
 } // namespace
 
-void dock_create(Controller &controller)
+void dock_create(Controller &controller, Router &router)
 {
-	auto *dock = new MonitorDock(controller);
+	auto *dock = new MonitorDock(controller, router);
 	if (!obs_frontend_add_dock_by_id(kDockId, obs_module_text("Dock.Title"), dock)) {
 		delete dock;
 		return;

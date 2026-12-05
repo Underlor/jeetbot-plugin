@@ -113,12 +113,19 @@ bool same_rows(const std::vector<RowView> &a, const std::vector<RowView> &b)
 
 bool same_content(const Snapshot &a, const Snapshot &b)
 {
-	return a.conflict == b.conflict && a.conflict_source == b.conflict_source &&
+	return a.routing == b.routing && a.conflict == b.conflict && a.conflict_source == b.conflict_source &&
 	       a.unrouted_unheard == b.unrouted_unheard && a.device_name == b.device_name &&
 	       a.device_id == b.device_id && same_rows(a.rows, b.rows);
 }
 
 } // namespace
+
+bool operator==(const RoutingView &a, const RoutingView &b)
+{
+	return a.line == b.line && a.blocked_by == b.blocked_by && a.can_route == b.can_route &&
+	       a.ask_answer == b.ask_answer && a.route_device == b.route_device && a.noisy_input == b.noisy_input &&
+	       a.stock_note == b.stock_note;
+}
 
 struct Controller::Gathered {
 	jbm::SourceFacts facts;
@@ -345,7 +352,7 @@ void Controller::reconcile_one(const std::string &uuid, const char *reason, std:
 	apply_decision(uuid, src, tap, d);
 	// Stored on every pass, whatever the row did and whatever was stored before.
 	if (tap)
-		tap->set_forward(d.forward && !resync_hold_ && hold_count_ == 0);
+		tap->set_forward(d.forward && !held());
 
 	jbm::RowState old_row;
 	bool old_conflict;
@@ -478,6 +485,18 @@ void Controller::publish()
 		return a.name != b.name ? a.name < b.name : a.uuid < b.uuid;
 	});
 	next->unrouted_unheard = needs_setup && !conflict_.any_capture_live(); // R53
+	if (routing_) {
+		RoutingInputs in;
+		in.leak_live = next->conflict;
+		bool any_stock = false;
+		for (const RowView &r : next->rows) {
+			in.any_own = in.any_own || r.row == jbm::RowState::Own || r.row == jbm::RowState::OwnMuted ||
+				     r.row == jbm::RowState::OwnBlocked;
+			any_stock = any_stock || r.row == jbm::RowState::Stock || r.row == jbm::RowState::StockOnly;
+		}
+		next->routing = routing_(in);
+		next->routing.stock_note = next->routing.line == jbm::RoutingLine::Routed && any_stock; // R65
+	}
 
 	{
 		std::lock_guard<std::mutex> lock(snap_mutex_);

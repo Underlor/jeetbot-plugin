@@ -274,6 +274,54 @@ TEST_CASE("R60 hint_needed table")
 	CHECK_FALSE(hint_needed({true, false, false, true, false}));
 }
 
+TEST_CASE("R60 capture_set_changed_by_added_or_changed_input_or_moved_monitoring")
+{
+	const std::vector<InputKey> was{kDesktop, kMic};
+	CHECK_FALSE(capture_set_changed(kMon, was, kMon, was));
+	CHECK_FALSE(capture_set_changed(kMon, was, kMon, {kMic, kDesktop})); // order is no change
+	CHECK_FALSE(capture_set_changed(kMon, was, kMon, {kMic}));           // an input removed is no change
+	CHECK(capture_set_changed(kMon, was, kMon, {kDesktop, kMic, kGame}));
+	InputKey moved = kMic;
+	moved.device_or_window = "{other-mic}";
+	CHECK(capture_set_changed(kMon, was, kMon, {kDesktop, moved}));
+	CHECK(capture_set_changed(kMon, was, MonKey{"{speakers}", ""}, was));
+	CHECK(capture_set_changed(MonKey{"default", "{a}"}, was, MonKey{"default", "{b}"}, was));
+}
+
+TEST_CASE("R56 R57 R59 R60 R61 R63 R66 routing_line")
+{
+	LineFacts f;
+	CHECK(routing_line(f) == RoutingLine::Clean);
+	f.untested = true;
+	CHECK(routing_line(f) ==
+	      RoutingLine::Unchecked); // R56: an untested input plays nothing, the line asks for Check
+	f.noisy = true;
+	CHECK(routing_line(f) == RoutingLine::Noisy); // R59
+	f.hint = true;
+	CHECK(routing_line(f) == RoutingLine::Hint); // R60: a change is newer than a noisy result
+	f.hint = false;
+	f.output_active = true;
+	CHECK(routing_line(f) == RoutingLine::Blocked); // R57
+	f = {};
+	f.output_active = true;
+	CHECK(routing_line(f) == RoutingLine::Clean); // a checked setup does not ask to stop the stream
+	f.leak_live = true;
+	CHECK(routing_line(f) == RoutingLine::LeakOnly); // R61, buttons disabled by the dock while live
+	f.can_route = true;
+	CHECK(routing_line(f) == RoutingLine::LeakFix);
+	f.routed = true;
+	CHECK(routing_line(f) == RoutingLine::LeakFix); // routed, and still something hears the new device
+	f.leak_live = false;
+	CHECK(routing_line(f) == RoutingLine::Routed);
+	f.missing = true;
+	CHECK(routing_line(f) == RoutingLine::Missing); // R66
+	f.running = true;
+	CHECK(routing_line(f) == RoutingLine::Checking);
+	f.asking = true;
+	CHECK(routing_line(f) == RoutingLine::Asking); // R63
+	CHECK(std::string(routing_line_name(RoutingLine::LeakFix)) == "leak_fix");
+}
+
 // ── ears probes ──────────────────────────────────────────────────────────────────────────────────────────────────
 
 TEST_CASE("R69 probe_never_on_monitoring_device")

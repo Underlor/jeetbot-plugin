@@ -21,9 +21,10 @@ def open_dock(bench):
 
 
 def sweep(geometry, button):
-    """Wheel notches over the rows' slider column, from the top of the list down: every slider is passed."""
+    """Wheel notches over the rows' slider column, from the top of the list down: every slider is passed, also below
+    a routing line of several lines (on 31 the seeded Desktop Audio is an unchecked input)."""
     x, y, _w, _h = geometry
-    for dy in range(40, 200, 6):
+    for dy in range(40, 360, 6):
         xdo("mousemove", str(x + 70), str(y + dy), "click", button)
     time.sleep(0.5)
 
@@ -38,7 +39,7 @@ def focus_level_slider(bench, geometry):
     x, y, _w, _h = geometry
     xdo("mousemove", str(x + 20), str(y + 600))  # away from the rows
     start = level(bench)
-    for _ in range(12):
+    for _ in range(16):
         xdo("key", "Tab")
         time.sleep(0.3)
         xdo("key", "Next")  # Page Down

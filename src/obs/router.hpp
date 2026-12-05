@@ -71,6 +71,8 @@ public:
 	void tick();
 	// Any reason a test must not go on: the monitoring device changed, the collection or profile goes, exit.
 	void abort(const char *why);
+	// What the routing line shows; the controller calls it on every publish.
+	RoutingView view(const RoutingInputs &in);
 
 	Step step() const { return step_; }
 	const jbm::ResultStore &results() const { return results_; }
@@ -92,7 +94,11 @@ private:
 	void write_profile(const jbm::Candidate &c);
 	void restore();
 	void end(const char *result);
+	void take_baseline();
+	bool can_route();
+	void set_step(Step s);
 
+	Dispatcher &ui_;
 	Controller &controller_;
 	SelfTest test_;
 	jbm::ResultStore results_;
@@ -109,4 +115,21 @@ private:
 	jbm::RouteRecord record_;
 	bool missing_ = false;
 	uint64_t last_tick_ns_ = 0;
+
+	// R60: the hint. The inputs and device as they were after loading or the last check; a change from them shows it.
+	uint64_t loaded_ns_ = 0; // the baseline is taken a moment after loading, when the sources have settled
+	bool baseline_taken_ = false;
+	jbm::MonKey baseline_mon_;
+	std::vector<jbm::InputKey> baseline_;
+	bool started_with_mixer_ = false;
+	bool checked_since_start_ = false;
+	bool route_checked_ = false; // "Enable" ran its first check: its end takes the baseline
+
+	// R61: whether "Enable" has a device to try, refreshed every few seconds; not after it found none for the
+	// same device and endpoints.
+	std::string can_route_mon_;
+	uint64_t can_route_ns_ = 0;
+	bool can_route_ = false;
+	std::string failed_mon_;
+	std::vector<std::string> failed_endpoints_;
 };

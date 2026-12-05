@@ -144,6 +144,68 @@ bool hint_needed(const HintFacts &f)
 	return f.result_dropped || (f.started_with_mixer && f.any_own_armed);
 }
 
+bool capture_set_changed(const MonKey &was_mon, const std::vector<InputKey> &was, const MonKey &mon,
+			 const std::vector<InputKey> &now)
+{
+	if (!(was_mon == mon))
+		return true;
+	return std::any_of(now.begin(), now.end(),
+			   [&](const InputKey &k) { return std::find(was.begin(), was.end(), k) == was.end(); });
+}
+
+RoutingLine routing_line(const LineFacts &f)
+{
+	if (f.asking)
+		return RoutingLine::Asking;
+	if (f.running)
+		return RoutingLine::Checking;
+	if (f.routed && f.missing)
+		return RoutingLine::Missing;
+	if (f.leak_live) // the buttons of this line wait for the outputs; the dock says which to stop
+		return f.can_route ? RoutingLine::LeakFix : RoutingLine::LeakOnly;
+	if (f.routed)
+		return RoutingLine::Routed;
+	// R57: what only a check can answer waits for the outputs; a checked setup keeps its line
+	if (f.output_active && (f.untested || f.noisy))
+		return RoutingLine::Blocked;
+	if (f.hint)
+		return RoutingLine::Hint;
+	if (f.noisy)
+		return RoutingLine::Noisy;
+	if (f.untested)
+		return RoutingLine::Unchecked;
+	return RoutingLine::Clean;
+}
+
+const char *routing_line_name(RoutingLine l)
+{
+	switch (l) {
+	case RoutingLine::Unchecked:
+		return "unchecked";
+	case RoutingLine::Hint:
+		return "hint";
+	case RoutingLine::Checking:
+		return "checking";
+	case RoutingLine::Blocked:
+		return "blocked";
+	case RoutingLine::Clean:
+		return "clean";
+	case RoutingLine::LeakFix:
+		return "leak_fix";
+	case RoutingLine::LeakOnly:
+		return "leak_only";
+	case RoutingLine::Asking:
+		return "asking";
+	case RoutingLine::Routed:
+		return "routed";
+	case RoutingLine::Missing:
+		return "missing";
+	case RoutingLine::Noisy:
+		return "noisy";
+	}
+	return "?";
+}
+
 bool is_virtual_endpoint(std::string_view name)
 {
 	for (std::string_view v : {"steelseries sonar", "wave link", "voicemeeter", "vb-audio"})

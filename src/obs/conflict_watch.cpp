@@ -2,6 +2,8 @@
 
 #include <obs.h>
 
+#include <set>
+
 #include "obs/bench_hooks.hpp"
 #include "obs/default_device.hpp"
 #include "obs/handler_gate.hpp"
@@ -56,12 +58,13 @@ const char *match_text(jbm::DeviceMatch m)
 	}
 }
 
-std::vector<std::string> output_capture_candidates()
+std::vector<std::string> input_uuids()
 {
 	std::vector<std::string> uuids;
 	obs_enum_sources(
 		[](void *param, obs_source_t *src) {
-			if (!(obs_source_get_output_flags(src) & OBS_SOURCE_DO_NOT_SELF_MONITOR))
+			if (obs_source_get_type(src) != OBS_SOURCE_TYPE_INPUT ||
+			    !(obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO))
 				return true;
 			if (const char *uuid = obs_source_get_uuid(src))
 				static_cast<std::vector<std::string> *>(param)->push_back(uuid);
@@ -71,15 +74,50 @@ std::vector<std::string> output_capture_candidates()
 	return uuids;
 }
 
-std::string device_id_of(obs_source_t *src)
+std::string setting(obs_source_t *src, const char *key)
 {
 	obs_data_t *settings = obs_source_get_settings(src);
-	std::string id = settings ? obs_data_get_string(settings, "device_id") : "";
+	std::string v = settings ? obs_data_get_string(settings, key) : "";
 	obs_data_release(settings);
-	return id;
+	return v;
 }
 
 } // namespace
+
+jbm::MonKey monitoring_key()
+{
+	const char *name = nullptr;
+	const char *id = nullptr;
+	obs_get_audio_monitoring_device(&name, &id);
+	jbm::MonKey k;
+	k.id = id ? id : "";
+	if (k.id == "default")
+		k.resolved_default = default_render_device_id();
+	return k;
+}
+
+// Output and application captures carry OBS_SOURCE_DO_NOT_SELF_MONITOR, input captures a device_id; media, browser
+// and image sources have neither.
+bool capture_input_key(obs_source_t *src, jbm::InputKey &key)
+{
+	if (obs_source_removed(src))
+		return false;
+	const bool self_monitor_flag = obs_source_get_output_flags(src) & OBS_SOURCE_DO_NOT_SELF_MONITOR;
+	std::string device = setting(src, "device_id");
+	if (device.empty() && self_monitor_flag)
+		device = setting(src, "window"); // application audio capture
+	if (!self_monitor_flag && device.empty())
+		return false;
+	const char *uuid = obs_source_get_uuid(src);
+	const char *kind = obs_source_get_id(src);
+	key = {};
+	key.uuid = uuid ? uuid : "";
+	key.kind = kind ? kind : "";
+	key.device_or_window = device;
+	if (device == "default" && self_monitor_flag)
+		key.resolved_default = default_render_device_id();
+	return true;
+}
 
 void ConflictWatch::start(std::function<void()> trigger)
 {
@@ -106,51 +144,65 @@ void ConflictWatch::stop()
 
 void ConflictWatch::rescan()
 {
-	const char *mon_name = nullptr;
-	const char *mon_id_c = nullptr;
-	obs_get_audio_monitoring_device(&mon_name, &mon_id_c);
-	const std::string mon_id = mon_id_c ? mon_id_c : "";
+	mon_ = monitoring_key();
+	const std::string &mon_id = mon_.id;
 
 	std::vector<Entry> fresh;
-	for (const std::string &uuid : output_capture_candidates()) {
+	for (const std::string &uuid : input_uuids()) {
 		obs_source_t *src = obs_get_source_by_uuid(uuid.c_str());
 		if (!src)
 			continue;
-		const std::string device_id = device_id_of(src);
-		if (!device_id.empty()) {
+		Entry e;
+		if (capture_input_key(src, e.in.key)) {
 			connect_capture_signals(src);
+			e.in.name = obs_source_get_name(src) ? obs_source_get_name(src) : "";
+			const std::string &device_id = e.in.key.device_or_window;
 
-			// The default endpoint is resolved only when exactly one of the two ids is "default".
+			// The id rule is for output captures of a device. The default endpoint is resolved only when exactly
+			// one of the two ids is "default".
 			std::string def;
-			if ((device_id == "default") != (mon_id == "default"))
-				def = default_render_device_id();
-
-			Entry e;
-			e.uuid = uuid;
-			e.name = obs_source_get_name(src) ? obs_source_get_name(src) : "";
-			e.device_id = device_id;
-			e.cap.match = jbm::match_device_ids(device_id, mon_id, def, kRules);
+			e.cap.match = jbm::DeviceMatch::No;
+			if ((obs_source_get_output_flags(src) & OBS_SOURCE_DO_NOT_SELF_MONITOR) &&
+			    !setting(src, "device_id").empty()) {
+				if ((device_id == "default") != (mon_id == "default"))
+					def = default_render_device_id();
+				e.cap.match = jbm::match_device_ids(device_id, mon_id, def, kRules);
+			}
 			e.cap.active = obs_source_active(src);
 			e.cap.muted = obs_source_muted(src);
 			e.cap.mul = obs_source_get_volume(src);
-
-			bool changed = true;
-			for (const Entry &old : captures_) {
-				if (old.uuid == uuid) {
-					changed = old.cap.match != e.cap.match ||
-						  jbm::capture_live(old.cap) != jbm::capture_live(e.cap);
-					break;
-				}
-			}
-			if (changed)
-				jb_log(LOG_INFO,
-				       "conflict: capture \"%s\" id=%s monitor=%s default=%s match=%s live=%d",
-				       e.name.c_str(), device_id.c_str(), mon_id.c_str(),
-				       def.empty() ? "-" : def.c_str(), match_text(e.cap.match),
-				       jbm::capture_live(e.cap) ? 1 : 0);
 			fresh.push_back(std::move(e));
 		}
 		obs_source_release(src);
+	}
+
+	// R58: the stored results add the inputs measured as hearing the monitoring device; never under the bench
+	// override, which ignores the conflict as a whole.
+	std::vector<std::string> id_matches;
+	std::vector<jbm::InputKey> keys;
+	for (const Entry &e : fresh) {
+		if (e.cap.match != jbm::DeviceMatch::No)
+			id_matches.push_back(e.in.key.uuid);
+		keys.push_back(e.in.key);
+	}
+	const std::set<std::string> leaks = jbm::leak_set(id_matches, results_, mon_, keys);
+	for (Entry &e : fresh)
+		e.cap.heard = e.cap.match == jbm::DeviceMatch::No && leaks.count(e.in.key.uuid) &&
+			      !bench_ignore_conflict();
+
+	for (const Entry &e : fresh) {
+		bool changed = true;
+		for (const Entry &old : captures_) {
+			if (old.in.key.uuid == e.in.key.uuid) {
+				changed = old.cap.match != e.cap.match || old.cap.heard != e.cap.heard ||
+					  jbm::capture_live(old.cap) != jbm::capture_live(e.cap);
+				break;
+			}
+		}
+		if (changed)
+			jb_log(LOG_INFO, "conflict: capture \"%s\" id=%s monitor=%s match=%s heard=%d live=%d",
+			       e.in.name.c_str(), e.in.key.device_or_window.c_str(), mon_id.c_str(),
+			       match_text(e.cap.match), e.cap.heard ? 1 : 0, jbm::capture_live(e.cap) ? 1 : 0);
 	}
 	captures_ = std::move(fresh);
 }
@@ -176,15 +228,23 @@ bool ConflictWatch::any_capture_live() const
 bool ConflictWatch::is_feedback_capture(const std::string &uuid) const
 {
 	for (const Entry &e : captures_)
-		if (e.uuid == uuid)
-			return e.cap.match != jbm::DeviceMatch::No;
+		if (e.in.key.uuid == uuid)
+			return e.cap.match != jbm::DeviceMatch::No || e.cap.heard;
 	return false;
 }
 
 std::string ConflictWatch::source_name() const
 {
 	for (const Entry &e : captures_)
-		if (e.cap.match != jbm::DeviceMatch::No && jbm::capture_live(e.cap))
-			return e.name;
+		if ((e.cap.match != jbm::DeviceMatch::No || e.cap.heard) && jbm::capture_live(e.cap))
+			return e.in.name;
 	return "";
+}
+
+std::vector<CaptureInput> ConflictWatch::inputs() const
+{
+	std::vector<CaptureInput> out;
+	for (const Entry &e : captures_)
+		out.push_back(e.in);
+	return out;
 }

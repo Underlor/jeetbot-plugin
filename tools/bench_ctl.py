@@ -4,6 +4,8 @@
     bench_ctl.py state
     bench_ctl.py set <source> [--state own|stock|off] [--db X] [--muted 0|1]
     bench_ctl.py resync
+    bench_ctl.py check | route | undo        the routing line's buttons "Check", "Enable", "Undo"
+    bench_ctl.py answer yes|no               the ask step of "Enable": [Play], then [Yes] or [No]
     bench_ctl.py ramp <source> --rate 10 --seconds 60 [--kill]
 
 Connection: --host, --port, --password, or OBS_WS_HOST / OBS_WS_PORT / OBS_WS_PASSWORD.
@@ -57,6 +59,14 @@ def cmd_resync(ws, args):
     print(json.dumps(request(ws, "monitor_resync")))
 
 
+def button(name, data=None):
+    def run(ws, args):
+        r = request(ws, name, data(args) if data else None)
+        print(json.dumps(r))
+        return 0 if r.get("ok") else 1
+    return run
+
+
 def cmd_ramp(ws, args):
     """A rising db at --rate changes per second for --seconds, printing each value with its time."""
     start = time.monotonic()
@@ -88,6 +98,12 @@ def main():
     p.add_argument("--muted", type=int, choices=[0, 1])
     p.set_defaults(fn=cmd_set)
     sub.add_parser("resync").set_defaults(fn=cmd_resync)
+    sub.add_parser("check").set_defaults(fn=button("monitor_check"))
+    sub.add_parser("route").set_defaults(fn=button("monitor_route"))
+    sub.add_parser("undo").set_defaults(fn=button("monitor_route_undo"))
+    p = sub.add_parser("answer")
+    p.add_argument("heard", choices=["yes", "no"])
+    p.set_defaults(fn=button("test_answer", lambda a: {"heard": a.heard == "yes"}))
     p = sub.add_parser("ramp")
     p.add_argument("source")
     p.add_argument("--rate", type=float, default=10)

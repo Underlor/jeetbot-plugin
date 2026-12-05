@@ -88,6 +88,28 @@ struct HintFacts {
 };
 bool hint_needed(const HintFacts &f);
 
+// Whether the inputs that are checked or the monitoring device changed since `was` (R60): monitoring moved, or an input
+// is there whose key was not (added, its device or window changed). An input that went is no change.
+bool capture_set_changed(const MonKey &was_mon, const std::vector<InputKey> &was, const MonKey &mon,
+			 const std::vector<InputKey> &now);
+
+// The one routing line the dock shows (R56, R57, R59-R63, R66).
+enum class RoutingLine { Unchecked, Hint, Checking, Blocked, Clean, LeakFix, LeakOnly, Asking, Routed, Missing, Noisy };
+struct LineFacts {
+	bool running = false;   // a check or "Enable" runs
+	bool asking = false;    // "Enable" waits for [Play] or for the answer (R63)
+	bool routed = false;    // the undo record counts
+	bool missing = false;   // the routed device is not listed (R66)
+	bool leak_live = false; // a live member of the leak set (R61)
+	bool can_route = false; // there is a device "Enable" could move monitoring to
+	bool output_active = false;
+	bool hint = false;     // hint_needed
+	bool noisy = false;    // an input's result is noisy (R59)
+	bool untested = false; // an input has no result for the monitoring device
+};
+RoutingLine routing_line(const LineFacts &f);
+const char *routing_line_name(RoutingLine l);
+
 // Device names of virtual mixers and cables. Names only label and order; they never decide anything.
 bool is_virtual_endpoint(std::string_view name);
 

@@ -94,7 +94,7 @@ bool obs_module_load(void)
 		[] { obs_frontend_save(); });
 	g_controller = std::make_unique<Controller>(*g_ui, [] { dock_changed(); }, [] { g_ui->request_save(); });
 	g_router = std::make_unique<Router>(*g_ui, *g_controller);
-	dock_create(*g_controller);
+	dock_create(*g_controller, *g_router);
 
 	g_controller->conflict_watch().start([] {
 		if (g_ui)

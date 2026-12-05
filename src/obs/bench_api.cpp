@@ -105,6 +105,24 @@ const char *state_name(jbm::RowState s)
 	return "hidden";
 }
 
+// The names the buttons answer with when an output is in the way.
+const char *output_name(jbm::OutputKind k)
+{
+	switch (k) {
+	case jbm::OutputKind::Stream:
+		return "stream";
+	case jbm::OutputKind::Recording:
+		return "recording";
+	case jbm::OutputKind::ReplayBuffer:
+		return "replay_buffer";
+	case jbm::OutputKind::Other:
+		return "output";
+	case jbm::OutputKind::None:
+		break;
+	}
+	return "";
+}
+
 void get_state(obs_data_t *, obs_data_t *response, void *)
 {
 	std::shared_ptr<const Snapshot> snap;
@@ -129,6 +147,19 @@ void get_state(obs_data_t *, obs_data_t *response, void *)
 	obs_data_set_obj(response, "conflict", conflict);
 
 	obs_data_set_bool(response, "unrouted_unheard", snap->unrouted_unheard);
+
+	// The routing line, as the dock shows it.
+	const RoutingView &rv = snap->routing;
+	obs_data_set_string(response, "routing", jbm::routing_line_name(rv.line));
+	obs_data_set_string(response, "blocked_by", output_name(rv.blocked_by));
+	obs_data_set_bool(response, "can_route", rv.can_route);
+	obs_data_set_string(response, "ask",
+			    rv.line != jbm::RoutingLine::Asking ? ""
+			    : rv.ask_answer                     ? "answer"
+								: "play");
+	obs_data_set_string(response, "route_device", rv.route_device.c_str());
+	obs_data_set_string(response, "noisy_input", rv.noisy_input.c_str());
+	obs_data_set_bool(response, "stock_note", rv.stock_note);
 
 	OBSDataArrayAutoRelease sources = obs_data_array_create();
 	for (const RowView &r : snap->rows) {

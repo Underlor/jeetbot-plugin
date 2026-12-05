@@ -128,7 +128,7 @@ private:
 	void work(uint64_t gen);
 	bool sleep_until(uint64_t ns);
 	bool play(const std::vector<float> &samples);
-	void emit(const float *mono, size_t frames);
+	void send_chunk(const float *mono, size_t frames);
 	void on_captured(uint64_t gen);
 	void on_analysed(uint64_t gen);
 	void report(CheckOutcome &out);

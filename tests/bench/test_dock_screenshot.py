@@ -7,7 +7,10 @@ import time
 
 import pytest
 
+from lib.mixer import mixer_setup
 from lib.obsbench import ASSETS, CONFIG, wait_until
+from routing import add_capture as add_mixer_capture
+from routing import monitor_on, route, run_check
 
 SHOTS = "/tmp/shots"
 LANGS = ["en-US", "ru-RU"]
@@ -119,10 +122,10 @@ def test_dock_screenshot(bench, lang, full):
     add_capture(bench, "Desktop Audio", "mon.monitor")
     wait_until(lambda: bench.state()["conflict"]["active"], what="the conflict")
     time.sleep(3)
-    shot(bench, "banner", lang)  # the block of browser sources without audio control, collapsed (R52)
+    shot(bench, "leak", lang)  # the routing line of R61; the block of browser sources without audio control, collapsed (R52)
     if full:
         click_summary()
-        shot(bench, "banner-needs-expanded", lang)  # the same block expanded by the click, one row each (R52)
+        shot(bench, "leak-needs-expanded", lang)  # the same block expanded by the click, one row each (R52)
         ws.set_input_mute("Desktop Audio", True)  # the conflict ends: own rows play again
         time.sleep(3)
         shot(bench, "after-conflict", lang)
@@ -133,3 +136,35 @@ def click_summary():
     x, y, w, h = wait_until(dock_geometry, ceiling=20, what="the dock window")
     xdo("mousemove", str(x + 40), str(y + h - 14), "click", "1")
     time.sleep(1)
+
+
+def routing_shot(bench, line, lang):
+    wait_until(lambda: bench.state()["routing"] == line, what=f"the routing line {line}")
+    shot(bench, f"routing-{line}", lang)
+
+
+@pytest.mark.parametrize("lang", ["ru-RU", "en-US"])  # en-US last: later tests read OBS's English dialog titles
+def test_dock_routing_screenshot(bench, lang):
+    """The routing line in its states (R56, R57, R60-R62, R66) on the emulated mixer."""
+    bench.stop_obs()
+    set_language(lang)
+    bench.restart_obs()
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_mixer_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        bench.add_media("Music")
+        assert bench.set_own("Music", -10) == {"ok": True}
+        routing_shot(bench, "unchecked", lang)
+        bench.ws.start_record()
+        routing_shot(bench, "blocked", lang)
+        os.remove(bench.stop_record())
+        run_check(bench)
+        routing_shot(bench, "leak_fix", lang)
+        assert route(bench) == "routed"
+        routing_shot(bench, "routed", lang)
+        m.unload_sink("hw")
+        routing_shot(bench, "missing", lang)
+        m.reload_sink("hw")
+        assert bench.bench_req("monitor_route_undo") == {"ok": True}
+        bench.ws.set_input_mute("streammic", True)  # the leak is no longer live: monitoring moved since the check
+        routing_shot(bench, "hint", lang)

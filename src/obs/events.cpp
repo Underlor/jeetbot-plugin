@@ -51,10 +51,11 @@ void Events::on_source_signal(const char *signal, obs_source_t *src)
 			ui_.post([this, id = std::string(uuid)] { controller_.reconcile(id); });
 	}
 
-	// The set of audio captures may have changed.
+	// The capture set may have changed. Its other half, a device_id, is a setting that only T-UI reads, so any
+	// input with audio counts here; the posts coalesce into one pass.
 	if ((destroy || remove || std::strcmp(signal, "source_create") == 0 ||
 	     std::strcmp(signal, "source_load") == 0) &&
-	    (obs_source_get_output_flags(src) & OBS_SOURCE_DO_NOT_SELF_MONITOR))
+	    obs_source_get_type(src) == OBS_SOURCE_TYPE_INPUT && (obs_source_get_output_flags(src) & OBS_SOURCE_AUDIO))
 		ui_.post_reconcile_all();
 	if (remove)
 		bench_pause("source_remove");

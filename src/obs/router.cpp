@@ -30,6 +30,8 @@ namespace {
 
 constexpr size_t kMaxEarsProbes = 6;
 constexpr uint64_t kTickNs = 2000000000ull;
+constexpr uint64_t kSettleNs =
+	3000000000ull; // after loading, before the inputs count as the setup the hint compares to
 
 const char *output_text(jbm::OutputKind k)
 {
@@ -100,7 +102,8 @@ bool save(config_t *profile)
 } // namespace
 
 Router::Router(Dispatcher &ui, Controller &controller)
-	: controller_(controller),
+	: ui_(ui),
+	  controller_(controller),
 	  test_(ui, [this](bool on) {
 		  if (on)
 			  controller_.hold_taps();
@@ -121,6 +124,8 @@ void Router::start()
 		return;
 	started_ = true;
 	results_ = jbm::ResultStore::from_list(config_load().results);
+	controller_.conflict_watch().set_results(results_);
+	controller_.set_routing([this](const RoutingInputs &in) { return view(in); });
 	obs_frontend_add_event_callback(frontend_cb, this);
 }
 
@@ -131,6 +136,7 @@ void Router::stop()
 	started_ = false;
 	obs_frontend_remove_event_callback(frontend_cb, this);
 	abort("unload");
+	controller_.set_routing(nullptr);
 }
 
 void Router::frontend_cb(enum obs_frontend_event event, void *self)
@@ -142,8 +148,27 @@ void Router::on_frontend_event(enum obs_frontend_event event)
 {
 	switch (event) {
 	case OBS_FRONTEND_EVENT_FINISHED_LOADING:
+		read_record();
+		loaded_ns_ = os_gettime_ns();
+		baseline_taken_ = false;
+		// R60: a mixer's own routing can change while OBS is closed, unseen by any key
+		for (const jbm::Endpoint &e : monitoring_endpoints())
+			started_with_mixer_ = started_with_mixer_ || jbm::is_virtual_endpoint(e.name);
+		break;
 	case OBS_FRONTEND_EVENT_PROFILE_CHANGED:
 		read_record();
+		break;
+	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
+		loaded_ns_ = os_gettime_ns();
+		baseline_taken_ = false;
+		break;
+	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
+	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
+	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
+	case OBS_FRONTEND_EVENT_RECORDING_STOPPED:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED:
+		controller_.refresh(); // R57, R60: the buttons wait for the outputs, the hint waits for them to stop
 		break;
 	case OBS_FRONTEND_EVENT_PROFILE_CHANGING:
 		abort("profile change");
@@ -185,12 +210,14 @@ std::string Router::check()
 	std::string why = refusal(jbm::CheckEvent::CheckClicked, "check");
 	if (!why.empty())
 		return why;
-	step_ = Step::Checking;
+	set_step(Step::Checking);
 	if (!test_.start({"button", {}}, [this](const CheckOutcome &o) {
-		    step_ = Step::Idle;
 		    store(o);
+		    if (o.verdict != CheckVerdict::Aborted && o.verdict != CheckVerdict::Untestable)
+			    take_baseline();
+		    set_step(Step::Idle);
 	    })) {
-		step_ = Step::Idle;
+		set_step(Step::Idle);
 		return "running";
 	}
 	return "";
@@ -199,13 +226,19 @@ std::string Router::check()
 // A valid run's results replace the stored ones of the same keys (R60).
 void Router::store(const CheckOutcome &o)
 {
-	if (o.verdict == CheckVerdict::Aborted || o.verdict == CheckVerdict::Untestable || o.inputs.empty())
+	if (o.verdict == CheckVerdict::Aborted || o.verdict == CheckVerdict::Untestable)
+		return;
+	checked_since_start_ = true;
+	if (o.inputs.empty())
 		return;
 	for (const TestedInput &in : o.inputs)
 		results_.put({o.mon, in.key, in.r.cls});
 	ModuleConfig cfg = config_load();
 	cfg.results = results_.to_list();
 	config_save(cfg);
+	// R14, R31, R58: the leak set follows the results at the next pass
+	controller_.conflict_watch().set_results(results_);
+	ui_.post_reconcile_all();
 }
 
 std::string Router::route()
@@ -227,7 +260,8 @@ std::string Router::route()
 	// Held from here to the end: the first test's own hold ends before the first move.
 	controller_.hold_taps();
 	holding_ = true;
-	step_ = Step::Testing;
+	route_checked_ = false;
+	set_step(Step::Testing);
 	if (!test_.start(req, [this](const CheckOutcome &o) { on_first(o); })) {
 		end("refused");
 		return "running";
@@ -242,6 +276,7 @@ void Router::on_first(const CheckOutcome &o)
 		return;
 	}
 	store(o);
+	route_checked_ = true;
 	if (o.verdict != CheckVerdict::Leak) { // nothing hears the device now: nothing to move
 		end(verdict_name(o.verdict));
 		return;
@@ -294,7 +329,7 @@ void Router::next_candidate()
 	const jbm::Candidate &c = candidates_[next_];
 	obs_set_audio_monitoring_device(c.name.c_str(), c.id.c_str());
 	if (c.ask()) {
-		step_ = Step::AskPlay;
+		set_step(Step::AskPlay);
 		pending_answer_ = -1;
 		ask_deadline_ns_ = os_gettime_ns() + uint64_t(kAskSeconds) * 1000000000ull;
 		jb_log(LOG_INFO, "route: ask \"%s\" id=%s why=%s", c.name.c_str(), c.id.c_str(), why_text(c.why));
@@ -305,7 +340,7 @@ void Router::next_candidate()
 
 void Router::test_candidate()
 {
-	step_ = Step::Testing;
+	set_step(Step::Testing);
 	if (!test_.start({"route", {}}, [this](const CheckOutcome &o) { on_candidate(o); })) {
 		restore();
 		end("aborted");
@@ -345,7 +380,7 @@ bool Router::play()
 {
 	if (step_ != Step::AskPlay)
 		return false;
-	step_ = Step::Chiming;
+	set_step(Step::Chiming);
 	const bool started = test_.chime([this](bool played) {
 		if (step_ != Step::Chiming)
 			return;
@@ -354,13 +389,13 @@ bool Router::play()
 			end("aborted");
 			return;
 		}
-		step_ = Step::AskAnswer;
+		set_step(Step::AskAnswer);
 		ask_deadline_ns_ = os_gettime_ns() + uint64_t(kAskSeconds) * 1000000000ull;
 		if (pending_answer_ >= 0)
 			answer(pending_answer_ == 1);
 	});
 	if (!started) {
-		step_ = Step::AskPlay;
+		set_step(Step::AskPlay);
 		return false;
 	}
 	return true;
@@ -401,15 +436,118 @@ void Router::restore()
 
 void Router::end(const char *result)
 {
-	step_ = Step::Idle;
 	candidates_.clear();
 	next_ = 0;
 	pending_answer_ = -1;
 	jb_log(LOG_INFO, "route: end -> %s", result);
+	const std::string r = result;
+	if (r == "no_candidate" || r == "no_pass") { // R61: no "Enable" again for the same device and endpoints
+		failed_mon_ = monitoring().id;
+		failed_endpoints_.clear();
+		for (const jbm::Endpoint &e : monitoring_endpoints())
+			failed_endpoints_.push_back(e.id);
+		can_route_ns_ = 0;
+	}
 	if (holding_) {
 		holding_ = false;
-		controller_.release_taps();
+		controller_.release_taps(); // its pass reads the inputs on the device monitoring ended on
 	}
+	if (route_checked_) {
+		route_checked_ = false;
+		take_baseline();
+	}
+	set_step(Step::Idle);
+}
+
+void Router::set_step(Step s)
+{
+	step_ = s;
+	controller_.refresh();
+}
+
+// R60: the inputs and device of now are what a later change is compared with.
+void Router::take_baseline()
+{
+	const ConflictWatch &w = controller_.conflict_watch();
+	baseline_mon_ = w.mon();
+	baseline_.clear();
+	for (const CaptureInput &in : w.inputs())
+		baseline_.push_back(in.key);
+	baseline_taken_ = true;
+}
+
+// R61: some device is left that "Enable" would try: every listed endpoint is ranked as if an ears probe had heard it,
+// so the ranking leaves out exactly what it never tries (the monitoring device, captured and Hands-Free endpoints).
+bool Router::can_route()
+{
+	const Monitoring mon = monitoring();
+	const uint64_t now = os_gettime_ns();
+	if (mon.id == can_route_mon_ && can_route_ns_ && now - can_route_ns_ < kTickNs)
+		return can_route_;
+	jbm::RouteFacts f;
+	f.endpoints = monitoring_endpoints();
+	f.mon_id = mon.id;
+	f.default_id = default_render_device_id();
+	f.comms_default_id = default_comms_device_id();
+	for (const CaptureInput &in : controller_.conflict_watch().inputs())
+		if (!in.key.device_or_window.empty())
+			f.capture_ids.push_back(endpoint_of_capture_id(in.key.device_or_window));
+	std::vector<std::string> ids;
+	for (const jbm::Endpoint &e : f.endpoints) {
+		f.ears.push_back({e.id, 0.0f});
+		ids.push_back(e.id);
+	}
+	can_route_ = !jbm::rank_candidates(f).empty() && !(mon.id == failed_mon_ && ids == failed_endpoints_);
+	can_route_mon_ = mon.id;
+	can_route_ns_ = now;
+	return can_route_;
+}
+
+RoutingView Router::view(const RoutingInputs &in)
+{
+	RoutingView v;
+	const AudioOutputs o = active_audio_outputs();
+	v.blocked_by = o.streaming       ? jbm::OutputKind::Stream
+		       : o.recording     ? jbm::OutputKind::Recording
+		       : o.replay_buffer ? jbm::OutputKind::ReplayBuffer
+		       : o.other         ? jbm::OutputKind::Other
+					 : jbm::OutputKind::None;
+
+	const ConflictWatch &w = controller_.conflict_watch();
+	const std::vector<CaptureInput> inputs = w.inputs();
+	jbm::LineFacts f;
+	f.asking = step_ == Step::AskPlay || step_ == Step::Chiming || step_ == Step::AskAnswer;
+	f.running = !f.asking && (step_ != Step::Idle || test_.running());
+	const Monitoring mon = monitoring();
+	f.routed = jbm::record_valid(mon.id, record_);
+	f.missing = missing_;
+	f.leak_live = in.leak_live;
+	f.can_route = in.leak_live && can_route();
+	f.output_active = o.any();
+	std::vector<jbm::InputKey> keys;
+	for (const CaptureInput &c : inputs) {
+		keys.push_back(c.key);
+		const jbm::StoredResult *r = results_.find(w.mon(), c.key);
+		if (!r) {
+			f.untested = true;
+		} else if (r->cls == jbm::InputClass::Noisy && !f.noisy) {
+			f.noisy = true;
+			v.noisy_input = c.name;
+		}
+	}
+	jbm::HintFacts h;
+	h.result_dropped = baseline_taken_ && jbm::capture_set_changed(baseline_mon_, baseline_, w.mon(), keys);
+	h.started_with_mixer = started_with_mixer_ && !checked_since_start_;
+	h.any_own_armed = in.any_own;
+	h.output_active = f.output_active;
+	f.hint = jbm::hint_needed(h);
+
+	v.line = jbm::routing_line(f);
+	v.can_route = f.can_route;
+	v.ask_answer = step_ == Step::Chiming || step_ == Step::AskAnswer;
+	if (v.line == jbm::RoutingLine::Routed || v.line == jbm::RoutingLine::Missing)
+		v.route_device = mon.name.empty() ? mon.id : mon.name;
+	return v;
 }
 
 // R64: allowed while live. The taps are held over the switch, so no twin plays into the old device meanwhile.
@@ -451,10 +589,13 @@ void Router::read_record()
 		jb_log(LOG_INFO, "route: record to=%s current=%s valid=%d", r.to_id.c_str(), mon.id.c_str(),
 		       jbm::record_valid(mon.id, r) ? 1 : 0);
 	}
+	controller_.refresh();
 }
 
 void Router::tick()
 {
+	if (!baseline_taken_ && loaded_ns_ && os_gettime_ns() >= loaded_ns_ + kSettleNs)
+		take_baseline();
 	if ((step_ == Step::AskPlay || step_ == Step::AskAnswer) && os_gettime_ns() >= ask_deadline_ns_) {
 		reject_candidate("asked-no"); // R63: no answer counts as no
 		return;
@@ -473,6 +614,7 @@ void Router::tick()
 		jb_log(LOG_INFO, "route: device \"%s\" id=%s %s", mon.name.c_str(), mon.id.c_str(),
 		       missing ? "missing" : "back");
 	missing_ = missing;
+	controller_.refresh();
 }
 
 void Router::abort(const char *why)

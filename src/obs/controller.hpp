@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "core/routing.hpp"
 #include "core/settings.hpp"
 #include "core/state.hpp"
 #include "obs/conflict_watch.hpp"
@@ -34,6 +35,25 @@ struct RowView {
 	bool am_filter = false; // R50, display only
 };
 
+// The routing line of the dock (R56-R66) and what its buttons need.
+struct RoutingView {
+	jbm::RoutingLine line = jbm::RoutingLine::Clean;
+	jbm::OutputKind blocked_by =
+		jbm::OutputKind::None; // an active audio output: Check and Enable wait for it (R57)
+	bool can_route = false;        // "Enable" has a device to try (R61)
+	bool ask_answer = false;       // asking: [Yes] [No] rather than [Play] (R63)
+	std::string route_device;      // routed or missing: the device monitoring was moved to
+	std::string noisy_input;       // noisy: the input too loud to check (R59)
+	bool stock_note = false;       // routed while sources use OBS's own monitoring (R65)
+};
+bool operator==(const RoutingView &a, const RoutingView &b);
+
+// What the routing line is built from, besides the controller's own pass.
+struct RoutingInputs {
+	bool leak_live = false;
+	bool any_own = false; // a source is armed in OWN
+};
+
 // Immutable once published.
 struct Snapshot {
 	uint64_t rev = 0;
@@ -42,6 +62,7 @@ struct Snapshot {
 	bool conflict = false;
 	std::string conflict_source;
 	bool unrouted_unheard = false; // R53
+	RoutingView routing;
 };
 
 // What the registry knows about one source. It never holds the source itself,
@@ -98,6 +119,10 @@ public:
 
 	// T-UI. For the code that starts and stops it and feeds its trigger.
 	ConflictWatch &conflict_watch() { return conflict_; }
+	// T-UI. Where the routing line comes from; called on every publish, so it must be cheap.
+	void set_routing(std::function<RoutingView(const RoutingInputs &)> fn) { routing_ = std::move(fn); }
+	// T-UI. Publishes a new snapshot when something the routing line shows changed.
+	void refresh() { publish(); }
 
 private:
 	struct Gathered;
@@ -115,6 +140,8 @@ private:
 	void retire(const std::string &uuid, obs_source_t *src, const char *reason);
 	void publish();
 	void log_stats();
+	// The one hold for resync, a check and a move of monitoring: passes store forwarding off meanwhile.
+	bool held() const { return resync_hold_ || hold_count_ > 0; }
 
 	std::shared_ptr<Tap> tap_of(const std::string &uuid) const;
 	std::vector<std::pair<std::string, std::shared_ptr<Tap>>> taps_with_uuid() const;
@@ -123,6 +150,7 @@ private:
 	Dispatcher &ui_;
 	std::function<void()> on_changed_;
 	std::function<void()> on_dirty_;
+	std::function<RoutingView(const RoutingInputs &)> routing_;
 	ConflictWatch conflict_;
 
 	mutable std::mutex mutex_; // registry: the map and the tap pointers in it; no libobs call under it
