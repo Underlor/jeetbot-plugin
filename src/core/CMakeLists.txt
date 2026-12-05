@@ -3,7 +3,9 @@ add_library(
   STATIC
   version.cpp
   conflict.cpp
+  correlate.cpp
   gain.cpp
+  marker.cpp
   settings.cpp
   state.cpp
 )
