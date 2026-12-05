@@ -330,6 +330,7 @@ void SelfTest::teardown()
 			continue;
 		if (t.l)
 			obs_source_remove_audio_capture_callback(t.probe, listen_cb, t.l.get());
+		close_output_capture(t.probe);
 		obs_source_release(t.probe);
 		t.probe = nullptr;
 	}

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <obs.h>
+
 #include <string>
 
 // Id of the default render endpoint, UTF-8, in the form libobs compares it in.
@@ -13,6 +15,11 @@ bool endpoint_is_bt_hf(const std::string &id);
 
 // The output-capture source type of this platform, "" where there is none the self-test can use.
 const char *output_capture_kind();
+// Ends the stream of an output capture of that type before its last release. PulseAudio: pulse-input frees its data
+// right after it asks the server to drop the stream, and the record data the server sent before its answer still
+// reaches the freed data (pulse_stream_read in OBS: a crash once the memory is reused). Here the stream ends while
+// the source lives, and the update returns only after a round trip the server answers after the drop. T-UI only.
+void close_output_capture(obs_source_t *capture);
 // The device_id an output capture of this monitoring endpoint takes, and back: on PulseAudio a sink is captured
 // through its monitor source "<sink>.monitor"; on Windows both are the endpoint id.
 std::string capture_id_of_endpoint(const std::string &endpoint_id);

@@ -1,5 +1,7 @@
 #include "obs/default_device.hpp"
 
+#include "obs/log.hpp"
+
 #ifdef _WIN32
 #include <windows.h>
 #include <mmdeviceapi.h>
@@ -100,6 +102,9 @@ const char *output_capture_kind()
 	return "wasapi_output_capture";
 }
 
+// The release race is pulse-input's (default_device.hpp): nothing to do here.
+void close_output_capture(obs_source_t *) {}
+
 std::string capture_id_of_endpoint(const std::string &endpoint_id)
 {
 	return endpoint_id;
@@ -135,10 +140,28 @@ const char *output_capture_kind()
 {
 	return "";
 }
+
+void close_output_capture(obs_source_t *) {}
 #else
 const char *output_capture_kind()
 {
 	return "pulse_output_capture";
+}
+
+// A device change stops the stream, then asks for the server info before it opens the new device: the round trip.
+// No source is named "", so no new stream opens (pulse-input logs that as an error).
+void close_output_capture(obs_source_t *capture)
+{
+	obs_data_t *old = obs_source_get_settings(capture);
+	jb_log(LOG_INFO,
+	       "closing the capture of \"%s\": the pulse-input error \"Unable to get source info\" is expected",
+	       obs_data_get_string(old, "device_id"));
+	obs_data_release(old);
+
+	obs_data_t *settings = obs_data_create();
+	obs_data_set_string(settings, "device_id", "");
+	obs_source_update(capture, settings);
+	obs_data_release(settings);
 }
 #endif
 
