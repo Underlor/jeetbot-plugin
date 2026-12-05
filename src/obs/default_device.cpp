@@ -37,9 +37,54 @@ std::string default_render_device_id()
 		enumerator->Release();
 	return out;
 }
+
+const char *output_capture_kind()
+{
+	return "wasapi_output_capture";
+}
+
+std::string capture_id_of_endpoint(const std::string &endpoint_id)
+{
+	return endpoint_id;
+}
+
+std::string endpoint_of_capture_id(const std::string &device_id)
+{
+	return device_id;
+}
 #else
+namespace {
+constexpr const char *kMonitorSuffix = ".monitor";
+constexpr size_t kMonitorSuffixLen = 8;
+} // namespace
+
 std::string default_render_device_id()
 {
 	return "";
+}
+
+#ifdef __APPLE__
+const char *output_capture_kind()
+{
+	return "";
+}
+#else
+const char *output_capture_kind()
+{
+	return "pulse_output_capture";
+}
+#endif
+
+std::string capture_id_of_endpoint(const std::string &endpoint_id)
+{
+	return endpoint_id + kMonitorSuffix;
+}
+
+std::string endpoint_of_capture_id(const std::string &device_id)
+{
+	if (device_id.size() > kMonitorSuffixLen &&
+	    device_id.compare(device_id.size() - kMonitorSuffixLen, kMonitorSuffixLen, kMonitorSuffix) == 0)
+		return device_id.substr(0, device_id.size() - kMonitorSuffixLen);
+	return device_id;
 }
 #endif

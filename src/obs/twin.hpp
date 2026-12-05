@@ -31,6 +31,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 void twin_register_source_type();
 
+// T-UI. A private source of the twin type, at level mul, active and monitored by core: what OBS plays to the
+// monitoring device. nullptr when libobs returns none. The tap's twin and the self-test's probe twin are made here.
+obs_source_t *twin_create(const char *name, float mul);
+// T-UI, or the destruction thread for a tap. Monitoring off, inactive, then the one strong reference released.
+void twin_release(obs_source_t *twin);
+
 struct TapStats {
 	uint64_t forwarded;  // chunks passed to the twin
 	uint64_t skipped;    // chunks dropped because forwarding was off

@@ -48,6 +48,10 @@ target_sources(
     src/obs/mon_api.cpp
     src/obs/twin.cpp
     src/obs/tap_cb.cpp
+    src/obs/listen_cb.cpp
+    src/obs/selftest.cpp
+    src/obs/outputs.cpp
+    src/obs/router.cpp
     src/obs/conflict_watch.cpp
     src/obs/default_device.cpp
     src/obs/controller.cpp

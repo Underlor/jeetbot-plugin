@@ -104,3 +104,7 @@ signals itself, in `asan.*`.
 - Tests that look at delay go through `ensure_not_latched` / `resync_until_clean`, never assume one start or one resync is clean.
 - Tests that need the plugin's test interface (`bench_req`, vendor `jeetbot_bench`) need the bench hooks build.
 - `test_conflict.py`: the conflict with an output capture of the monitoring device (R14, R25, R31-R33, R48, R53); the level, the block and the leak are measured on `mon`, `mon2` and recording tracks 1 and 2.
+- `test_selftest.py`: the routing check (R56-R59, R69) on a mixer emulated with PulseAudio modules (`lib/mixer.py`:
+  sinks `virt`, `hw`, `streammix`, loopbacks of `virt` into the other two, the source `streammic`); `routing.py` holds
+  the setup around a test and reads the check's log lines. The mixer turns idle suspend off for the test and sets every
+  loopback's volume, which PulseAudio would otherwise restore from the last one.

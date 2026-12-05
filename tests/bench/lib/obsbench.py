@@ -23,6 +23,8 @@ OBS_CRASH = "/tmp/obs.crash"  # the stack libcrashstack.so writes when OBS dies 
 CTL = "/tmp/obsctl"
 EVIDENCE_DIR = "/tmp/shots"  # copied next to the OBS logs by run.sh
 SEED = "/tmp/bench-seed.json"
+PROFILE = f"{CONFIG}/basic/profiles/bench/basic.ini"
+PROFILE_SEED = "/tmp/bench-profile-seed.ini"
 MONITOR_SINK = "mon"
 SR = 48000
 REF_DB = -15.01  # monitor and recording level of the sine at fader 0 dB with stock monitoring
@@ -230,6 +232,8 @@ class Bench:
         self.warm = False  # the next level measurement is a warm-up and is discarded
         self.killed = False  # OBS was killed, not quit: there is no leak report to compare
         self._baseline_leaks = None
+        if not os.path.exists(PROFILE_SEED):  # the profile as mkprofile.sh wrote it, before any test changed it
+            shutil.copy(PROFILE, PROFILE_SEED)
 
     # ---- OBS process -------------------------------------------------------------------------------------------
     def connect(self, ceiling=90):
@@ -308,7 +312,9 @@ class Bench:
         return self.connect()
 
     def reset_config(self):
-        """Puts the pristine seeded collection back and selects it, so that the next test starts from it."""
+        """Puts the pristine seeded collection and profile back and selects the collection, so that the next test
+        starts from them."""
+        shutil.copy(PROFILE_SEED, PROFILE)
         for f in os.listdir(f"{CONFIG}/basic/scenes"):
             os.remove(f"{CONFIG}/basic/scenes/{f}")
         shutil.copy(SEED, f"{CONFIG}/basic/scenes/bench.json")

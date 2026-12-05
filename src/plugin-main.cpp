@@ -33,6 +33,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs/events.hpp"
 #include "obs/log.hpp"
 #include "obs/mon_api.hpp"
+#include "obs/router.hpp"
 #include "obs/twin.hpp"
 #include "ui/dispatcher_qt.hpp"
 #include "ui/dock.hpp"
@@ -42,10 +43,11 @@ OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 
 namespace {
 
-// Destroyed in obs_module_unload: the dispatcher first, while the controller that its pending calls capture
-// still exists, then the events, then the controller.
+// Destroyed in obs_module_unload: the dispatcher first, while the controller and the router that its pending calls
+// capture still exist, then the events, the router, then the controller.
 std::unique_ptr<QtDispatcher> g_ui;
 std::unique_ptr<Controller> g_controller;
+std::unique_ptr<Router> g_router;
 std::unique_ptr<Events> g_events;
 
 void log_banner()
@@ -89,6 +91,7 @@ bool obs_module_load(void)
 		},
 		[] { obs_frontend_save(); });
 	g_controller = std::make_unique<Controller>(*g_ui, [] { dock_changed(); }, [] { g_ui->request_save(); });
+	g_router = std::make_unique<Router>(*g_ui, *g_controller);
 	dock_create(*g_controller);
 
 	g_controller->conflict_watch().start([] {
@@ -97,6 +100,7 @@ bool obs_module_load(void)
 	});
 	g_events = std::make_unique<Events>(*g_controller, *g_ui);
 	g_events->start();
+	g_router->start();
 	return true;
 }
 
@@ -104,8 +108,8 @@ bool obs_module_load(void)
 // obs-websocket wants vendors registered here, after every module has loaded.
 void obs_module_post_load(void)
 {
-	if (g_controller && g_ui)
-		bench_api_register(*g_controller, *g_ui);
+	if (g_controller && g_ui && g_router)
+		bench_api_register(*g_controller, *g_router, *g_ui);
 }
 #endif
 
@@ -121,6 +125,9 @@ void obs_module_unload(void)
 	if (g_controller)
 		g_controller->conflict_watch().stop();
 	dock_destroy();
+	// A test under way stops here.
+	if (g_router)
+		g_router->stop();
 
 	if (g_controller) {
 		g_controller->shutdown();
@@ -129,6 +136,7 @@ void obs_module_unload(void)
 	}
 	g_ui.reset();
 	g_events.reset();
+	g_router.reset();
 	g_controller.reset();
 	obs_log(LOG_INFO, "unloaded");
 }

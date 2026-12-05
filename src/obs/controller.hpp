@@ -79,6 +79,10 @@ public:
 	// reason is what the state-change log says caused it ("ui", or "bench" from the test interface).
 	jbm::ActionPlan user_action(const std::string &uuid, const jbm::UserAction &, const char *reason = "ui");
 	void resync();
+	// T-UI. Hold every tap's forwarding off while a self-test plays or the monitoring device moves; holds nest, and
+	// the last release brings forwarding back with a pass.
+	void hold_taps();
+	void release_taps();
 
 	// Any thread, from "audio_monitoring" and "source_remove": stops forwarding for the tap that is for this
 	// source. Takes only the registry mutex and calls no libobs function.
@@ -130,5 +134,6 @@ private:
 	// T-UI only.
 	bool suspended_ = true;
 	bool resync_hold_ = false;
+	int hold_count_ = 0;
 	uint64_t last_stats_ns_ = 0;
 };

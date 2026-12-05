@@ -32,12 +32,12 @@ const char *twin_get_name(void *)
 	return "Jeetbot monitor twin";
 }
 
-void *twin_create(obs_data_t *, obs_source_t *)
+void *twin_data_create(obs_data_t *, obs_source_t *)
 {
 	return bzalloc(1);
 }
 
-void twin_destroy(void *data)
+void twin_data_destroy(void *data)
 {
 	bfree(data);
 }
@@ -51,9 +51,27 @@ void twin_register_source_type()
 	info.type = OBS_SOURCE_TYPE_INPUT;
 	info.output_flags = OBS_SOURCE_AUDIO | OBS_SOURCE_CAP_DISABLED;
 	info.get_name = twin_get_name;
-	info.create = twin_create;
-	info.destroy = twin_destroy;
+	info.create = twin_data_create;
+	info.destroy = twin_data_destroy;
 	obs_register_source(&info);
+}
+
+obs_source_t *twin_create(const char *name, float mul)
+{
+	obs_source_t *twin = obs_source_create_private(kTwinId, name, nullptr);
+	if (!twin)
+		return nullptr;
+	obs_source_set_volume(twin, mul);
+	obs_source_inc_active(twin);
+	mon_api_set_twin(twin, true);
+	return twin;
+}
+
+void twin_release(obs_source_t *twin)
+{
+	mon_api_set_twin(twin, false);
+	obs_source_dec_active(twin);
+	obs_source_release(twin);
 }
 
 Tap::Tap(obs_source_t *twin, uintptr_t original, std::string name, float mul)
@@ -75,13 +93,9 @@ std::shared_ptr<Tap> Tap::attach(obs_source_t *original, float mul)
 	const char *src_name = obs_source_get_name(original);
 	std::string name = std::string(src_name ? src_name : "") + " (Jeetbot)";
 
-	obs_source_t *twin = obs_source_create_private(kTwinId, name.c_str(), nullptr);
+	obs_source_t *twin = twin_create(name.c_str(), mul);
 	if (!twin)
 		return nullptr;
-
-	obs_source_set_volume(twin, mul);
-	obs_source_inc_active(twin);
-	mon_api_set_twin(twin, true);
 
 	std::shared_ptr<Tap> tap(new Tap(twin, reinterpret_cast<uintptr_t>(original), name, mul));
 	obs_source_add_audio_capture_callback(original, tap_cb, tap.get());
@@ -105,9 +119,7 @@ void Tap::detach(obs_source_t *original)
 	// reaches the twin after this line.
 	if (original)
 		obs_source_remove_audio_capture_callback(original, tap_cb, this);
-	mon_api_set_twin(twin_, false);
-	obs_source_dec_active(twin_);
-	obs_source_release(twin_);
+	twin_release(twin_);
 	jb_log(LOG_INFO, "twin released \"%s\"", name_.c_str());
 }
 

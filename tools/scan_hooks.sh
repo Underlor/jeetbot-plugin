@@ -11,6 +11,7 @@ strings=(
   test_set_monitoring_device
   test_pause
   test_set_tick
+  monitor_check
   JEETBOT_BENCH_IGNORE_CONFLICT
   obs_websocket_api_get_ph
   vendor_request_register

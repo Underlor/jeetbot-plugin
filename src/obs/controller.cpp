@@ -345,7 +345,7 @@ void Controller::reconcile_one(const std::string &uuid, const char *reason, std:
 	apply_decision(uuid, src, tap, d);
 	// Stored on every pass, whatever the row did and whatever was stored before.
 	if (tap)
-		tap->set_forward(d.forward && !resync_hold_);
+		tap->set_forward(d.forward && !resync_hold_ && hold_count_ == 0);
 
 	jbm::RowState old_row;
 	bool old_conflict;
@@ -607,6 +607,21 @@ void Controller::resync()
 		reconcile_all();
 	});
 #endif
+}
+
+void Controller::hold_taps()
+{
+	if (hold_count_++ > 0)
+		return;
+	for (auto &kv : taps_with_uuid())
+		kv.second->set_forward(false);
+}
+
+void Controller::release_taps()
+{
+	if (hold_count_ == 0 || --hold_count_ > 0)
+		return;
+	reconcile_all();
 }
 
 void Controller::yield_now(obs_source_t *src)

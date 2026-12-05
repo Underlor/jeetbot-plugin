@@ -41,11 +41,13 @@ namespace {
 // to T-UI read them without it: unregister runs on T-UI too.
 std::mutex g_mutex;
 Controller *g_controller = nullptr;
+Router *g_router = nullptr;
 Dispatcher *g_ui = nullptr;
 obs_websocket_vendor g_vendor = nullptr;
 
 const char *const kRequests[] = {"monitor_get_state", "monitor_set_source", "test_set_monitoring_device",
-				 "monitor_resync",    "test_pause",         "test_set_tick"};
+				 "monitor_resync",    "test_pause",         "test_set_tick",
+				 "monitor_check"};
 
 struct Outcome {
 	bool ok = false;
@@ -272,13 +274,30 @@ void test_set_tick(obs_data_t *request, obs_data_t *response, void *)
 	       }));
 }
 
+// The routing check's button: the answer is "" (ok) or why the button did nothing.
+void router_button(obs_data_t *response, std::string (*press)(Router &))
+{
+	answer(response, run_on_ui([press] {
+		       if (!g_router)
+			       return Outcome{false, "unloaded"};
+		       const std::string why = press(*g_router);
+		       return Outcome{why.empty(), why};
+	       }));
+}
+
+void check(obs_data_t *, obs_data_t *response, void *)
+{
+	router_button(response, [](Router &r) { return r.check(); });
+}
+
 } // namespace
 
-void bench_api_register(Controller &controller, Dispatcher &ui)
+void bench_api_register(Controller &controller, Router &router, Dispatcher &ui)
 {
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);
 		g_controller = &controller;
+		g_router = &router;
 		g_ui = &ui;
 	}
 	obs_websocket_vendor vendor = g_vendor = obs_websocket_register_vendor("jeetbot_bench");
@@ -292,6 +311,7 @@ void bench_api_register(Controller &controller, Dispatcher &ui)
 	obs_websocket_vendor_register_request(vendor, "test_set_monitoring_device", set_monitoring_device, nullptr);
 	obs_websocket_vendor_register_request(vendor, "test_pause", test_pause, nullptr);
 	obs_websocket_vendor_register_request(vendor, "test_set_tick", test_set_tick, nullptr);
+	obs_websocket_vendor_register_request(vendor, "monitor_check", check, nullptr);
 	jb_log(LOG_INFO, "bench interface registered");
 }
 
@@ -301,6 +321,7 @@ void bench_api_unregister()
 		// First: a request that comes after this finds nothing to use, whatever obs-websocket still runs.
 		std::lock_guard<std::mutex> lock(g_mutex);
 		g_controller = nullptr;
+		g_router = nullptr;
 		g_ui = nullptr;
 	}
 	if (g_vendor)

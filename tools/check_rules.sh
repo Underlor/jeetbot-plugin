@@ -18,6 +18,10 @@ calls=$(grep -ohE '\b(obs|os)_[a-z0-9_]+\(' src/obs/tap_cb.cpp | sort -u)
 want=$'obs_get_audio_info(\nobs_source_active(\nobs_source_output_audio(\nos_gettime_ns('
 [ "$calls" = "$want" ] || { fail "src/obs/tap_cb.cpp calls something other than the four allowed functions:"; echo "$calls"; }
 
+# the routing check's listener callback: the same words are forbidden, and it calls no libobs or os function at all
+out=$(grep -nE 'malloc|new |blog|jb_log|mutex|lock' src/obs/listen_cb.cpp) && fail "src/obs/listen_cb.cpp has a forbidden word:" && echo "$out"
+out=$(grep -nE '\b(obs|os)_[a-z0-9_]+\(' src/obs/listen_cb.cpp) && fail "src/obs/listen_cb.cpp calls a libobs or os function:" && echo "$out"
+
 # the controller and the conflict watch hold public sources as uuid strings, never as members
 out=$(grep -nE '^[[:space:]]*(obs_source_t|obs_weak_source_t)[[:space:]]*\*[[:space:]]*[A-Za-z_]+[[:space:]]*(=[^;(]*)?;|OBSSource|OBSWeakSource' \
   src/obs/controller.hpp src/obs/conflict_watch.hpp) && fail "a header keeps a source member:" && echo "$out"

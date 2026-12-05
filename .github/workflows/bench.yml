@@ -121,7 +121,7 @@ jobs:
         run: |
           chmod +x tests/bench/out/plugin/jeetbot/bin/64bit/jeetbot.so
           BENCH_PREBUILT=1 JBM_SANITIZE=ON tests/bench/run.sh ${{ matrix.series }} \
-            -k "remove_while_playing_x20 or collection_switch_x10 or clean_exit or teardown_races"
+            -k "remove_while_playing_x20 or collection_switch_x10 or clean_exit or teardown_races or check_input_removed_mid_test"
 
       - name: Fail on an AddressSanitizer report that touches the plugin
         run: tools/scan_asan.sh tests/bench/out/${{ matrix.series }}/asan.*
