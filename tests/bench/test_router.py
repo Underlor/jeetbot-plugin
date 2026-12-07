@@ -8,7 +8,7 @@ import time
 import pytest
 
 from lib import obsbench
-from lib.mixer import mixer_setup
+from lib.mixer import mixer_setup, null_sink, unload
 from lib.obsbench import REF_DB, log, log_count, log_lines, profile_ini_section, wait_until
 from routing import add_capture, ears, monitor_on, probe_twins, route, route_ends
 
@@ -60,6 +60,23 @@ def test_route_mixer(bench):
             assert line + "\n" in record, record
 
 
+def test_route_mixer_many_virtual(bench):
+    """R62, R69: more virtual mixer devices than ears probes, all listed before the headset (as Sonar's are): the
+    headset is still probed, so "Enable" finds it; the cap leaves out only virtual devices and the log names them."""
+    extra = [null_sink(f"aux{i}", f"SteelSeries Sonar - Aux {i}") for i in range(16)]
+    try:
+        with mixer_setup(bench) as m:
+            leaking_mixer(bench, m)
+            assert route(bench) == "routed"
+            assert ears()["Headset"][0] == "yes"
+            assert log_lines(r'route: try "Headset" id=hw why=ears -> pass')
+            skipped = log_lines(r'route: no ears probe for "')
+            assert len(skipped) == 4 and all('"SteelSeries Sonar - Aux ' in ln for ln in skipped), skipped
+    finally:
+        for index in extra:
+            unload(index)
+
+
 def test_route_no_candidate(bench):
     """R62: no device to move to (nothing else hears the monitoring device, and no name suggests one): monitoring
     stays where it was and the profile is not written."""
@@ -70,6 +87,7 @@ def test_route_no_candidate(bench):
     assert device(bench) == "mon2"
     assert profile_ini_section("Audio") == before and profile_ini_section("Jeetbot") == ""
     assert not log_lines(r"route: set ")
+    assert log_lines(r'route: not "Monitor2" id=mon2 -> monitoring')
 
 
 def _ask(bench, heard):

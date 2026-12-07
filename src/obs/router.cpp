@@ -29,7 +29,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 namespace {
 
-constexpr size_t kMaxEarsProbes = 6;
 constexpr uint64_t kTickNs = 2000000000ull;
 constexpr uint64_t kSettleNs =
 	3000000000ull; // after loading, before the inputs count as the setup the hint compares to
@@ -252,14 +251,16 @@ std::string Router::route()
 
 	const Monitoring mon = monitoring();
 	const std::string def = mon.id == "default" ? default_render_device_id() : "";
+	jbm::EarsPlan ears = jbm::plan_ears(monitoring_endpoints(), mon.id, def); // R69
 	SelfTest::Request req;
 	req.reason = "route";
-	for (const jbm::Endpoint &e : monitoring_endpoints())
-		if (req.ears.size() < kMaxEarsProbes && jbm::probe_allowed(e.id, mon.id, def)) // R69
-			req.ears.push_back(e);
+	req.ears = std::move(ears.probe);
 
 	jb_log(LOG_INFO, "route: start at \"%s\" id=%s, %zu ears probes", mon.name.c_str(), mon.id.c_str(),
 	       req.ears.size());
+	for (const jbm::Endpoint &e : ears.skipped)
+		jb_log(LOG_INFO, "route: no ears probe for \"%s\" id=%s (over %zu)", e.name.c_str(), e.id.c_str(),
+		       jbm::kMaxEarsProbes);
 	// Held from here to the end: the first test's own hold ends before the first move.
 	controller_.hold_taps();
 	holding_ = true;
@@ -307,6 +308,7 @@ void Router::on_first(const CheckOutcome &o)
 	next_ = 0;
 	jb_log(LOG_INFO, "route: %zu candidates", candidates_.size());
 	if (candidates_.empty()) {
+		log_not_candidates(f, o.ears);
 		end("no_candidate");
 		return;
 	}
@@ -315,6 +317,27 @@ void Router::on_first(const CheckOutcome &o)
 		return;
 	}
 	next_candidate();
+}
+
+// So that a field log says why "Enable" found nothing to try: one line per listed endpoint.
+void Router::log_not_candidates(const jbm::RouteFacts &f, const std::vector<EarsResult> &ears)
+{
+	for (const jbm::Endpoint &e : f.endpoints) {
+		const char *why = jbm::excluded_reason(f, e);
+		const EarsResult *heard = nullptr;
+		for (const EarsResult &r : ears)
+			if (r.endpoint.id == e.id)
+				heard = &r;
+		if (why)
+			jb_log(LOG_INFO, "route: not \"%s\" id=%s -> %s", e.name.c_str(), e.id.c_str(), why);
+		else if (heard)
+			jb_log(LOG_INFO, "route: not \"%s\" id=%s -> ears-%s gain=%.1f virtual=%d", e.name.c_str(),
+			       e.id.c_str(), heard->r.cls == jbm::InputClass::Hears ? "weak" : "no",
+			       double(heard->r.gain_db), jbm::is_virtual_endpoint(e.name) ? 1 : 0);
+		else
+			jb_log(LOG_INFO, "route: not \"%s\" id=%s -> not-probed virtual=%d", e.name.c_str(),
+			       e.id.c_str(), jbm::is_virtual_endpoint(e.name) ? 1 : 0);
+	}
 }
 
 void Router::next_candidate()

@@ -159,6 +159,19 @@ struct Candidate {
 inline constexpr float kEarsMinGainDb = -20.0f;
 inline constexpr size_t kMaxCandidates = 3, kMaxAsks = 2;
 std::vector<Candidate> rank_candidates(const RouteFacts &f);
+// Why "Enable" never tries this endpoint, for the log: "no-id", "monitoring", "captured" or "hands-free"; nullptr
+// when it may try it.
+const char *excluded_reason(const RouteFacts &f, const Endpoint &e);
+
+// The ears probes of "Enable" (R69): the endpoints probe_allowed lets through, every one not named as a mixer or cable
+// before every one that is (a mixer re-renders into a hardware endpoint, which is where the streamer hears it), each
+// group in the listed order, at most kMaxEarsProbes. A probe is one loopback capture with a 4.5 s mono ring for the
+// length of one check. skipped: what the cap left out.
+inline constexpr size_t kMaxEarsProbes = 16;
+struct EarsPlan {
+	std::vector<Endpoint> probe, skipped;
+};
+EarsPlan plan_ears(const std::vector<Endpoint> &endpoints, std::string_view mon_id, std::string_view resolved_default);
 
 // The profile keys "Enable" writes and "Undo" restores (R62, R64, R67).
 inline constexpr const char *kAudioSection = "Audio", *kMonNameKey = "MonitoringDeviceName",

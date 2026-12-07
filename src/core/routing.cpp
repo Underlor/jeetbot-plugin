@@ -234,6 +234,34 @@ bool probe_allowed(std::string_view endpoint_id, std::string_view mon_id, std::s
 	return true;
 }
 
+EarsPlan plan_ears(const std::vector<Endpoint> &endpoints, std::string_view mon_id, std::string_view resolved_default)
+{
+	std::vector<Endpoint> allowed;
+	for (const Endpoint &e : endpoints)
+		if (probe_allowed(e.id, mon_id, resolved_default))
+			allowed.push_back(e);
+	std::stable_partition(allowed.begin(), allowed.end(),
+			      [](const Endpoint &e) { return !is_virtual_endpoint(e.name); });
+	EarsPlan plan;
+	for (Endpoint &e : allowed)
+		(plan.probe.size() < kMaxEarsProbes ? plan.probe : plan.skipped).push_back(std::move(e));
+	return plan;
+}
+
+const char *excluded_reason(const RouteFacts &f, const Endpoint &e)
+{
+	if (e.id.empty() || e.id == kDefault)
+		return "no-id";
+	if (e.id == f.mon_id || e.id == (f.mon_id == kDefault ? f.default_id : f.mon_id))
+		return "monitoring";
+	for (const std::string &c : f.capture_ids)
+		if (c == e.id || (c == kDefault && e.id == f.default_id))
+			return "captured";
+	if (e.is_bt_hf || contains(e.name, "hands-free"))
+		return "hands-free";
+	return nullptr;
+}
+
 std::vector<Candidate> rank_candidates(const RouteFacts &f)
 {
 	const std::string mon_endpoint = f.mon_id == kDefault ? f.default_id : f.mon_id;
@@ -243,21 +271,11 @@ std::vector<Candidate> rank_candidates(const RouteFacts &f)
 				return &e;
 		return nullptr;
 	};
-	auto captured = [&](const std::string &id) {
-		for (const std::string &c : f.capture_ids)
-			if (c == id || (c == kDefault && id == f.default_id))
-				return true;
-		return false;
-	};
-	auto excluded = [&](const Endpoint &e) {
-		return e.id.empty() || e.id == kDefault || e.id == f.mon_id || e.id == mon_endpoint || captured(e.id) ||
-		       e.is_bt_hf || contains(e.name, "hands-free");
-	};
 
 	std::vector<Candidate> out;
 	size_t asks = 0;
 	auto add = [&](const Endpoint &e, Candidate::Why why) {
-		if (out.size() >= kMaxCandidates || excluded(e))
+		if (out.size() >= kMaxCandidates || excluded_reason(f, e))
 			return;
 		for (const Candidate &c : out)
 			if (c.id == e.id)

@@ -90,6 +90,7 @@ private:
 	void store(const CheckOutcome &o);
 	void read_record();
 	void on_first(const CheckOutcome &o);
+	void log_not_candidates(const jbm::RouteFacts &f, const std::vector<EarsResult> &ears);
 	void next_candidate();
 	void test_candidate();
 	void on_candidate(const CheckOutcome &o);

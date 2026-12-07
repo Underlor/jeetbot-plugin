@@ -388,6 +388,40 @@ TEST_CASE("R69 probe_never_on_monitoring_device")
 	CHECK(probe_allowed("{x}", "{m}", "{x}")); // the default endpoint, while monitoring is an explicit other one
 }
 
+TEST_CASE("R69 ears_hardware_first_and_never_capped_for_a_virtual_one")
+{
+	// Sonar's virtual endpoints listed before the DAC it renders into: the DAC is probed, and the cap leaves out
+	// only virtual endpoints.
+	std::vector<Endpoint> list = {
+		{"SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)", "{gaming}"},
+		{"SteelSeries Sonar - Microphone (SteelSeries Sonar Virtual Audio Device)", "{mic}"}};
+	for (int i = 0; i < int(kMaxEarsProbes); i++)
+		list.push_back({"SteelSeries Sonar - Aux " + std::to_string(i), "{aux" + std::to_string(i) + "}"});
+	list.push_back({"Headphones (FiiO K11)", "{fiio}"});
+	list.push_back({"C27F390 (NVIDIA High Definition Audio)", "{hdmi}"});
+	list.push_back({"Default", "default"});
+
+	const EarsPlan p = plan_ears(list, "default", "{gaming}");
+	REQUIRE(p.probe.size() == kMaxEarsProbes);
+	CHECK(p.probe[0].id == "{fiio}");
+	CHECK(p.probe[1].id == "{hdmi}");
+	CHECK(p.probe[2].id == "{mic}"); // virtual ones keep the listed order
+	CHECK(p.probe[3].id == "{aux0}");
+	REQUIRE(p.skipped.size() == 3); // 2 hardware + 17 virtual allowed, 16 probed
+	CHECK(p.skipped[0].id == "{aux13}");
+	CHECK(p.skipped[2].id == "{aux15}");
+	for (const Endpoint &e : p.probe)
+		CHECK(probe_allowed(e.id, "default", "{gaming}"));
+
+	// a small list: everything allowed is probed, nothing skipped
+	const EarsPlan small = plan_ears({list[0], list[1], list.back(), {"Speakers (Realtek(R) Audio)", "{rt}"}},
+					 "default", "{gaming}");
+	CHECK(small.skipped.empty());
+	REQUIRE(small.probe.size() == 2);
+	CHECK(small.probe[0].id == "{rt}");
+	CHECK(small.probe[1].id == "{mic}");
+}
+
 // ── candidates ───────────────────────────────────────────────────────────────────────────────────────────────────
 
 TEST_CASE("R61 R62 rank_sonar_like")
@@ -501,6 +535,13 @@ TEST_CASE("R62 rank_captured_endpoint_excluded")
 	f.capture_ids = {"{a}", "default"};
 	f.ears = {{"{a}", 0.0f}, {"{b}", 0.0f}};
 	CHECK(rank_candidates(f).empty());
+	// the reasons the log gives for each
+	CHECK(std::string(excluded_reason(f, f.endpoints[0])) == "captured");
+	CHECK(std::string(excluded_reason(f, f.endpoints[1])) == "captured"); // the default, recorded as "default"
+	CHECK(std::string(excluded_reason(f, f.endpoints[2])) == "monitoring");
+	CHECK(std::string(excluded_reason(f, {"Default", "default"})) == "no-id");
+	CHECK(std::string(excluded_reason(f, {"Headset (X Hands-Free)", "{x}"})) == "hands-free");
+	CHECK(excluded_reason(f, {"Speakers (D)", "{d}"}) == nullptr);
 }
 
 TEST_CASE("R63 rank_virtual_never_asked")
