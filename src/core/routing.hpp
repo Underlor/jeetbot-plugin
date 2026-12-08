@@ -122,7 +122,7 @@ struct LineFacts {
 	bool hint = false;     // hint_needed
 	bool noisy = false;    // an input's result is noisy (R59)
 	bool untested = false; // an input has no result for the monitoring device
-	bool recheck = false;  // the user asked to check a clean setup again: the line shows "Check" under its warning
+	bool recheck = false;  // the user asked to check a clean or moved setup again: "Check" under its warning
 };
 RoutingLine routing_line(const LineFacts &f);
 const char *routing_line_name(RoutingLine l);

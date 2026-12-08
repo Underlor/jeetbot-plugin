@@ -5,7 +5,7 @@ import os
 
 from lib.mixer import mixer_setup
 from lib.obsbench import log_lines, record_marker_energy, wait_until
-from routing import add_capture, monitor_on, probe_twins, results, run_check
+from routing import add_capture, monitor_on, probe_twins, results, route, run_check
 
 
 def routing(bench):
@@ -110,8 +110,8 @@ def test_change_during_recording_hint_after_stop(bench):
 
 
 def test_recheck_clean_setup(bench):
-    """R56, R57: a checked, clean setup shows no line; "Check again" in the header brings it back with "Check" under
-    the warning and plays nothing by itself, also not once a recording stops; "Check" stays refused while it runs."""
+    """R56, R57: a checked, clean setup says it works; "Check again" in the dock's "⋯" menu brings back "Check" with its
+    warning and plays nothing by itself, also not once a recording stops; "Check" stays refused while it runs."""
     with mixer_setup(bench) as m:
         monitor_on(bench, "Monitor2", "mon2")
         add_capture(bench, m, "other", "pulse_output_capture", "mon.monitor")
@@ -142,3 +142,25 @@ def test_recheck_clean_setup(bench):
 
         run_check(bench)
         wait_routing(bench, "clean")
+
+
+def test_recheck_routed_setup(bench):
+    """R56, R64: after "Enable", "Check again" works too: the line offers "Check" and "Undo" stays in the menu; off
+    again, the moved setup's line comes back. Nothing plays until "Check"."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        run_check(bench)
+        wait_routing(bench, "leak_fix")
+        assert route(bench) == "routed"
+        wait_routing(bench, "routed")
+        assert bench.state()["routed"] is True
+        n, twins = len(results()), probe_twins()
+
+        assert bench.bench_req("monitor_recheck", {"on": True}) == {"ok": True}
+        wait_routing(bench, "recheck")
+        state = bench.state()
+        assert state["routed"] is True and state["route_device"] != ""
+        assert bench.bench_req("monitor_recheck", {"on": False}) == {"ok": True}
+        wait_routing(bench, "routed")
+        assert len(results()) == n and probe_twins() == twins

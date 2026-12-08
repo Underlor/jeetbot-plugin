@@ -172,8 +172,8 @@ RoutingLine routing_line(const LineFacts &f)
 		return RoutingLine::Missing;
 	if (f.leak_live) // the buttons of this line wait for the outputs; the dock says which to stop
 		return f.can_route ? RoutingLine::LeakFix : RoutingLine::LeakOnly;
-	if (f.routed)
-		return RoutingLine::Routed;
+	if (f.routed) // "Check again" from the dock's menu works on a moved setup too
+		return f.recheck ? RoutingLine::Recheck : RoutingLine::Routed;
 	// R57: what only a check can answer waits for the outputs; a checked setup keeps its line
 	if (f.output_active && (f.untested || f.noisy))
 		return RoutingLine::Blocked;

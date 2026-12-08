@@ -69,6 +69,8 @@ public:
 	void restart_monitor();
 	// Any thread; returns the counters and starts them again from zero.
 	TapStats take_stats();
+	// Any thread. The loudest sample forwarded since the last call (linear, before the twin's volume), then 0.
+	float take_peak() { return peak_.exchange(0.0f, std::memory_order_relaxed); }
 
 private:
 	Tap(obs_source_t *twin, uintptr_t original, std::string name, float mul);
@@ -94,6 +96,9 @@ private:
 	uint64_t last_seen_ns_ = 0; // when the last chunk came, forwarded or not
 	uint64_t trim_from_ns_ = 0; // start of the trim window after a break, 0 outside one
 	uint64_t trim_sent_ns_ = 0; // audio forwarded since trim_from_ns_
+
+	// The dock's meter, written by the audio thread; a store racing take_peak can lose one chunk's peak.
+	std::atomic<float> peak_{0.0f};
 };
 
 // Registered with libobs as the capture callback; `tap` is the Tap it was added for.

@@ -41,7 +41,11 @@ struct RoutingView {
 	jbm::OutputKind blocked_by =
 		jbm::OutputKind::None; // an active audio output: Check and Enable wait for it (R57)
 	bool can_route = false;        // "Enable" has a device to try (R61)
+	bool routed = false;           // the undo record counts: the dock's menu offers "Undo" (R64)
 	bool ask_answer = false;       // asking: [Yes] [No] rather than [Play] (R63)
+	bool ask_playing = false;      // asking: the chime plays now; [Yes] and [No] wait for its end
+	uint64_t ask_deadline_ns = 0;  // asking: when no answer counts as no (os_gettime_ns)
+	std::string ask_device;        // asking: the device the question is about
 	std::string route_device;      // routed or missing: the device monitoring was moved to
 	std::string noisy_input;       // noisy: the input too loud to check (R59)
 	bool stock_note = false;       // routed while sources use OBS's own monitoring (R65)
@@ -123,6 +127,9 @@ public:
 	void set_routing(std::function<RoutingView(const RoutingInputs &)> fn) { routing_ = std::move(fn); }
 	// T-UI. Publishes a new snapshot when something the routing line shows changed.
 	void refresh() { publish(); }
+	// Any thread. The loudest sample the source's tap passed on since the last call, before the level for me; 0 when
+	// it has no tap or forwarded nothing. Takes the registry mutex only.
+	float take_peak(const std::string &uuid) const;
 
 private:
 	struct Gathered;

@@ -344,7 +344,7 @@ TEST_CASE("R56 R57 R59 R60 R61 R63 R66 routing_line")
 	CHECK(std::string(routing_line_name(RoutingLine::LeakFix)) == "leak_fix");
 }
 
-TEST_CASE("R56 R57 R60 recheck_only_from_a_clean_line")
+TEST_CASE("R56 R57 R60 recheck_only_from_a_clean_or_moved_line")
 {
 	LineFacts f;
 	f.recheck = true;
@@ -367,7 +367,9 @@ TEST_CASE("R56 R57 R60 recheck_only_from_a_clean_line")
 	f = {};
 	f.recheck = true;
 	f.routed = true;
-	CHECK(routing_line(f) == RoutingLine::Routed);
+	CHECK(routing_line(f) == RoutingLine::Recheck); // the menu's "Check again" after "Enable"
+	f.missing = true;
+	CHECK(routing_line(f) == RoutingLine::Missing);
 	CHECK(std::string(routing_line_name(RoutingLine::Recheck)) == "recheck");
 }
 

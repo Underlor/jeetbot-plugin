@@ -122,9 +122,10 @@ bool same_content(const Snapshot &a, const Snapshot &b)
 
 bool operator==(const RoutingView &a, const RoutingView &b)
 {
-	return a.line == b.line && a.blocked_by == b.blocked_by && a.can_route == b.can_route &&
-	       a.ask_answer == b.ask_answer && a.route_device == b.route_device && a.noisy_input == b.noisy_input &&
-	       a.stock_note == b.stock_note;
+	return a.line == b.line && a.blocked_by == b.blocked_by && a.can_route == b.can_route && a.routed == b.routed &&
+	       a.ask_answer == b.ask_answer && a.ask_playing == b.ask_playing &&
+	       a.ask_deadline_ns == b.ask_deadline_ns && a.ask_device == b.ask_device &&
+	       a.route_device == b.route_device && a.noisy_input == b.noisy_input && a.stock_note == b.stock_note;
 }
 
 struct Controller::Gathered {
@@ -191,6 +192,12 @@ std::shared_ptr<Tap> Controller::tap_of(const std::string &uuid) const
 	std::lock_guard<std::mutex> lock(mutex_);
 	auto it = entries_.find(uuid);
 	return it == entries_.end() ? nullptr : it->second.tap;
+}
+
+float Controller::take_peak(const std::string &uuid) const
+{
+	const std::shared_ptr<Tap> tap = tap_of(uuid);
+	return tap ? tap->take_peak() : 0.0f;
 }
 
 std::vector<std::pair<std::string, std::shared_ptr<Tap>>> Controller::taps_with_uuid() const

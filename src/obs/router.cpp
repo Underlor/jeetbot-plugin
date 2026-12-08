@@ -404,8 +404,9 @@ void Router::reject_candidate(const char *how)
 
 bool Router::play()
 {
-	if (step_ != Step::AskPlay)
+	if (step_ != Step::AskPlay && step_ != Step::AskAnswer) // from the answer step: "Play again"
 		return false;
+	const Step was = step_;
 	set_step(Step::Chiming);
 	const bool started = test_.chime([this](bool played) {
 		if (step_ != Step::Chiming)
@@ -421,7 +422,7 @@ bool Router::play()
 			answer(pending_answer_ == 1);
 	});
 	if (!started) {
-		set_step(Step::AskPlay);
+		set_step(was);
 		return false;
 	}
 	return true;
@@ -597,8 +598,15 @@ RoutingView Router::view(const RoutingInputs &in)
 	if (v.line != jbm::RoutingLine::Recheck && v.line != jbm::RoutingLine::Clean)
 		recheck_ = false;
 	v.can_route = f.can_route;
+	v.routed = f.routed;
 	v.ask_answer = step_ == Step::Chiming || step_ == Step::AskAnswer;
-	if (v.line == jbm::RoutingLine::Routed || v.line == jbm::RoutingLine::Missing)
+	if (v.line == jbm::RoutingLine::Asking) {
+		v.ask_playing = step_ == Step::Chiming;
+		v.ask_deadline_ns = step_ == Step::Chiming ? 0 : ask_deadline_ns_;
+		v.ask_device = mon.name.empty() ? mon.id : mon.name; // monitoring is on the candidate meanwhile
+	}
+	if (v.line == jbm::RoutingLine::Routed || v.line == jbm::RoutingLine::Missing ||
+	    (f.routed && v.line == jbm::RoutingLine::Recheck))
 		v.route_device = mon.name.empty() ? mon.id : mon.name;
 	return v;
 }

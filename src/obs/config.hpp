@@ -8,6 +8,7 @@
 struct ModuleConfig {
 	int v = 1;
 	bool dock_shown_once = false;
+	bool heard_only = false;                // the dock's menu: show only the sources I hear
 	std::vector<jbm::StoredResult> results; // the routing check's results, oldest first (R60)
 };
 

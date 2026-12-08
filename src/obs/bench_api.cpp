@@ -157,6 +157,8 @@ void get_state(obs_data_t *, obs_data_t *response, void *)
 			    rv.line != jbm::RoutingLine::Asking ? ""
 			    : rv.ask_answer                     ? "answer"
 								: "play");
+	obs_data_set_bool(response, "ask_playing", rv.ask_playing);
+	obs_data_set_bool(response, "routed", rv.routed);
 	obs_data_set_string(response, "route_device", rv.route_device.c_str());
 	obs_data_set_string(response, "noisy_input", rv.noisy_input.c_str());
 	obs_data_set_bool(response, "stock_note", rv.stock_note);
@@ -332,7 +334,7 @@ void route_undo(obs_data_t *, obs_data_t *response, void *)
 	router_button(response, [](Router &r) { return r.undo(); });
 }
 
-// The header's "Check again" toggle: on brings back the line with "Check", off hides it.
+// "Check again" of the dock's "⋯" menu: on brings back the band with "Check", off takes it away.
 void recheck(obs_data_t *request, obs_data_t *response, void *)
 {
 	const bool on = obs_data_get_bool(request, "on");

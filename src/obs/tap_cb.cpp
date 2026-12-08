@@ -99,6 +99,23 @@ void tap_cb(void *param, obs_source_t *src, const audio_data *ad,
 	out.timestamp = now + kAheadNs;
 	obs_source_output_audio(tap->twin_, &out);
 
+	// The dock's meter: the loudest sample of the chunk, a compare per sample and one relaxed store at most.
+	float peak = tap->peak_.load(std::memory_order_relaxed);
+	const float before = peak;
+	const size_t channels = get_audio_channels(oai.speakers);
+	for (size_t c = 0; c < channels && c < MAX_AV_PLANES; c++) {
+		const float *samples = reinterpret_cast<const float *>(ad->data[c]);
+		if (!samples)
+			continue;
+		for (uint32_t i = 0; i < ad->frames; i++) {
+			const float v = samples[i] < 0 ? -samples[i] : samples[i];
+			if (v > peak)
+				peak = v;
+		}
+	}
+	if (peak > before)
+		tap->peak_.store(peak, std::memory_order_relaxed);
+
 	// One writer (this thread), so a plain load and store is enough.
 	const uint64_t spent = os_gettime_ns() - now;
 	if (spent > tap->max_cb_ns_.load(std::memory_order_relaxed))
