@@ -38,8 +38,9 @@ public:
 
 	explicit StatusBand(QWidget *parent = nullptr);
 
-	// device: the monitoring device, for the line of a working setup. narrow: the short sound hints.
-	void show_view(const RoutingView &, const QString &device, bool narrow);
+	// device: the monitoring device, for the line of a working setup. A headline or a hint that does not fit the
+	// band's width gives way to its short form; the full one is in the tooltip.
+	void show_view(const RoutingView &, const QString &device);
 	QToolButton *more() const { return more_; }
 
 	std::function<void(BandAct)> on_act;
@@ -69,7 +70,7 @@ private:
 	struct Kept {
 		QString label[3];
 		int width[3] = {0, 0, 0};
-		QString hint, hint_tail;
+		QString hint, hint_short, hint_tail, hint_tip;
 		bool any = false;
 	} kept_;
 	bool checking_ = false;

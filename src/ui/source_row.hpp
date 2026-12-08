@@ -23,12 +23,14 @@ void jb_paint_separator(QWidget *);
 
 // A label that cuts long text with an ellipsis instead of widening the dock. Its colour is the palette's foreground,
 // or `color` when that is valid. `tail` follows the text and is never cut: what the text is about stays readable.
+// `short_text`, when set, is drawn in place of a text that does not fit; only what does not fit even then is cut.
 class ElidedLabel : public QLabel {
 public:
 	explicit ElidedLabel(QWidget *parent = nullptr);
 	QSize minimumSizeHint() const override;
 	QColor color;
 	QString tail;
+	QString short_text;
 
 protected:
 	void paintEvent(QPaintEvent *) override;

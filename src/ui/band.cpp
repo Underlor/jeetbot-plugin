@@ -154,7 +154,7 @@ protected:
 	}
 };
 
-// "Heard in: <device>": the label quiet, the device in the text colour, cut at the right edge.
+// "Heard in: <device>": the label quiet, the device in the text colour, cut in the middle.
 class BandInfo : public QWidget {
 public:
 	QString label, device;
@@ -178,7 +178,7 @@ protected:
 			return;
 		p.setPen(palette().color(QPalette::WindowText));
 		p.drawText(rect().adjusted(used, 0, 0, 0), Qt::AlignLeft | Qt::AlignVCenter,
-			   fm.elidedText(device, Qt::ElideRight, width() - used));
+			   fm.elidedText(device, Qt::ElideMiddle, width() - used));
 	}
 };
 
@@ -233,6 +233,29 @@ QString live_tr(jbm::OutputKind k, const char *suffix)
 	return jb_tr((std::string(live_prefix(k)) + suffix).c_str());
 }
 
+// What a device is called first: Windows names an endpoint "Type (Product)", and a bare type word says little, so
+// "Наушники (Arctis Nova Pro Wireless)" is "Arctis Nova Pro Wireless". A name of its own before the brackets stays:
+// "SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)" is "SteelSeries Sonar - Gaming".
+QString friendly_device(const QString &name)
+{
+	if (!name.endsWith(')'))
+		return name;
+	int depth = 0, open = -1;
+	for (int i = int(name.size()) - 1; i >= 0 && open < 0; i--) {
+		if (name[i] == ')')
+			depth++;
+		else if (name[i] == '(' && --depth == 0)
+			open = i;
+	}
+	const QString type = open > 0 ? name.left(open).trimmed() : QString();
+	if (type.isEmpty())
+		return name;
+	if (type.count(' ') >= 2)
+		return type;
+	const QString product = name.mid(open + 1, name.size() - open - 2).trimmed();
+	return product.isEmpty() ? name : product;
+}
+
 struct Slot {
 	BandAct act = BandAct::None;
 	const char *key = nullptr;
@@ -243,44 +266,56 @@ struct Slot {
 
 struct Spec {
 	IconKind icon = IconKind::Info;
-	QString head;
+	QString head, head_short; // the short one where the full one does not fit
 	Slot btn[3];
-	QString hint, hint_tail;
+	QString hint, hint_short, hint_tail, hint_tip;
 	QString info, info_device, info_tip;
 	bool amber = false;
 	bool keep = false; // a check runs: the second row stays as it was, disabled
 	bool ask_progress = false;
 };
 
+void set_head(Spec &s, const char *key)
+{
+	s.head = jb_tr(key);
+	s.head_short = jb_tr((std::string(key) + ".Short").c_str());
+}
+
+void set_hint(Spec &s, const char *key)
+{
+	s.hint = jb_tr(key);
+	s.hint_short = jb_tr((std::string(key) + ".Short").c_str());
+}
+
 // Every routing line as the band shows it (R56, R57, R59-R66).
-Spec spec_of(const RoutingView &v, const QString &device, bool narrow)
+Spec spec_of(const RoutingView &v, const QString &device)
 {
 	using L = jbm::RoutingLine;
 	const bool live = v.blocked_by != jbm::OutputKind::None;
-	const QString sound2 = jb_tr(narrow ? "Band.Sound2.Short" : "Band.Sound2");
-	const QString sound8 = jb_tr(narrow ? "Band.Sound8.Short" : "Band.Sound8");
 	Spec s;
 	switch (v.line) {
 	case L::Unchecked:
-		s.head = jb_tr("Band.Unchecked");
+		set_head(s, "Band.Unchecked");
 		s.btn[0] = {BandAct::CheckSetup, "Band.CheckSetup", !live, true};
-		s.hint = sound8;
+		set_hint(s, "Band.Sound8");
 		break;
 	case L::Hint:
 		s.icon = IconKind::Refresh;
-		s.head = jb_tr("Band.Hint");
+		set_head(s, "Band.Hint");
 		s.btn[0] = {BandAct::Check, "Band.Check", !live, true};
-		s.hint = sound2;
+		set_hint(s, "Band.Sound2");
 		break;
 	case L::Noisy:
 		s.icon = IconKind::Loud;
-		s.head = jb_tr("Band.Noisy").arg(QString::fromStdString(v.noisy_input));
+		set_head(s, "Band.Noisy");
+		s.head = s.head.arg(QString::fromStdString(v.noisy_input));
 		s.btn[0] = {BandAct::Check, "Band.Check", !live, true};
 		s.hint = jb_tr("Band.NoisyHint");
 		break;
 	case L::Blocked:
 		s.icon = IconKind::Live;
 		s.head = live ? live_tr(v.blocked_by, ".Head") : QString();
+		s.head_short = live ? live_tr(v.blocked_by, ".Head.Short") : QString();
 		s.info = live ? live_tr(v.blocked_by, ".Info") : QString();
 		break;
 	case L::Checking:
@@ -289,50 +324,63 @@ Spec spec_of(const RoutingView &v, const QString &device, bool narrow)
 		s.keep = true;
 		break;
 	case L::Clean:
-	case L::Routed:
+	case L::Routed: {
 		s.icon = IconKind::Ok;
-		s.head = jb_tr("Band.Working");
+		set_head(s, "Band.Working");
 		s.info = jb_tr("Band.HeardIn");
-		s.info_device = v.line == L::Routed ? QString::fromStdString(v.route_device) : device;
-		s.info_tip = s.info_device;
+		const QString full = v.line == L::Routed ? QString::fromStdString(v.route_device) : device;
+		s.info_device = friendly_device(full);
+		s.info_tip = full;
 		if (v.stock_note)
 			s.info_tip += "\n" + jb_tr("Band.StockNote");
 		break;
+	}
 	case L::Recheck:
 		s.icon = IconKind::Refresh;
-		s.head = jb_tr("Band.Recheck");
+		set_head(s, "Band.Recheck");
 		s.btn[0] = {BandAct::Check, "Band.Check", !live, true};
 		s.btn[1] = {BandAct::CancelRecheck, "Band.Cancel"};
-		s.hint = live ? live_tr(v.blocked_by, ".Check") : sound2;
+		if (live)
+			s.hint = live_tr(v.blocked_by, ".Check");
+		else
+			set_hint(s, "Band.Sound2");
 		break;
 	case L::LeakFix:
 		s.icon = IconKind::Warn;
 		s.amber = true;
-		s.head = jb_tr("Band.Leak");
+		set_head(s, "Band.Leak");
 		s.btn[0] = {BandAct::Fix, "Band.Fix", !live, true};
 		s.btn[1] = {BandAct::Why, "Band.Why"};
-		s.hint = live ? live_tr(v.blocked_by, ".Fix") : sound8;
+		if (live)
+			s.hint = live_tr(v.blocked_by, ".Fix");
+		else
+			set_hint(s, "Band.Sound8");
 		break;
 	case L::LeakOnly:
 		s.icon = IconKind::Warn;
 		s.amber = true;
-		s.head = jb_tr("Band.Leak");
+		set_head(s, "Band.Leak");
 		s.btn[0] = {BandAct::WhatToDo, "Band.WhatToDo"};
 		s.btn[1] = {BandAct::Check, "Band.CheckAgain", !live};
-		s.hint = live ? live_tr(v.blocked_by, ".Check") : jb_tr("Band.NoDevice");
+		if (live)
+			s.hint = live_tr(v.blocked_by, ".Check");
+		else
+			set_hint(s, "Band.NoDevice");
 		break;
 	case L::Asking:
 		s.icon = IconKind::Ask;
 		if (!v.ask_answer) {
-			s.head = jb_tr("Band.Ask");
+			set_head(s, "Band.Ask");
 			s.btn[0] = {BandAct::Play, "Band.Play", !live, true, kSlotWide};
 			// the device is cut, never the sound warning after it
 			const QString f = jb_tr("Band.AskHint");
 			const int at = f.indexOf("%1");
-			s.hint = at < 0 ? f : f.left(at) + QString::fromStdString(v.ask_device);
+			const QString dev = QString::fromStdString(v.ask_device);
+			s.hint = at < 0 ? f : f.left(at) + friendly_device(dev);
 			s.hint_tail = at < 0 ? QString() : f.mid(at + 2);
+			s.hint_tip = at < 0 ? f : QString(f).replace("%1", dev);
 		} else { // "Again" takes the slot of "Play signal"; "Yes" and "No" wait for the end of the signal
-			s.head = jb_tr("Band.Heard");
+			set_head(s, "Band.Heard");
 			s.btn[0] = {BandAct::Play, "Band.Again", !live, false, kSlotWide};
 			s.btn[1] = {BandAct::Yes, "Band.Yes", !v.ask_playing, true};
 			s.btn[2] = {BandAct::No, "Band.No", !v.ask_playing, false, kSlotNo};
@@ -342,7 +390,8 @@ Spec spec_of(const RoutingView &v, const QString &device, bool narrow)
 	case L::Missing:
 		s.icon = IconKind::Plug;
 		s.amber = true;
-		s.head = jb_tr("Band.Missing").arg(QString::fromStdString(v.route_device));
+		set_head(s, "Band.Missing");
+		s.head = s.head.arg(QString::fromStdString(v.route_device));
 		s.btn[0] = {BandAct::Undo, "Band.Undo"}; // R64: also while live
 		break;
 	}
@@ -427,13 +476,15 @@ StatusBand::StatusBand(QWidget *parent) : QFrame(parent)
 	connect(timer_, &QTimer::timeout, this, [this] { place_progress(); });
 }
 
-void StatusBand::show_view(const RoutingView &v, const QString &device, bool narrow)
+void StatusBand::show_view(const RoutingView &v, const QString &device)
 {
-	const Spec s = spec_of(v, device, narrow);
+	const Spec s = spec_of(v, device);
 
 	icon_->kind = s.icon;
 	icon_->update();
 	head_->setText(s.head);
+	head_->short_text = s.head_short;
+	head_->update();
 	head_->setToolTip(s.head);
 	setAccessibleName(s.head);
 
@@ -486,16 +537,20 @@ void StatusBand::show_view(const RoutingView &v, const QString &device, bool nar
 			b->style()->polish(b);
 		}
 	}
-	QString hint = s.keep ? (kept_.any ? kept_.hint : jb_tr(narrow ? "Band.Sound8.Short" : "Band.Sound8")) : s.hint;
-	QString tail = s.keep ? kept_.hint_tail : s.hint_tail;
 	if (!s.keep) {
 		kept_.hint = s.hint;
+		kept_.hint_short = s.hint_short;
 		kept_.hint_tail = s.hint_tail;
+		kept_.hint_tip = s.hint_tip;
 		kept_.any = true;
+	} else if (!kept_.any) {
+		kept_.hint = jb_tr("Band.Sound8");
+		kept_.hint_short = jb_tr("Band.Sound8.Short");
 	}
-	hint_->setText(hint);
-	hint_->tail = tail;
-	hint_->setToolTip(hint + tail);
+	hint_->setText(kept_.hint);
+	hint_->short_text = kept_.hint_short;
+	hint_->tail = kept_.hint_tail;
+	hint_->setToolTip(kept_.hint_tip.isEmpty() ? kept_.hint + kept_.hint_tail : kept_.hint_tip);
 	hint_->update();
 	hint_->setVisible(s.info.isEmpty());
 	info_->label = s.info;

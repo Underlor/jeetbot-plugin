@@ -10,10 +10,12 @@
 #include <QDockWidget>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
 #include <QMetaObject>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
@@ -24,6 +26,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <functional>
 #include <set>
 
 #include "obs/config.hpp"
@@ -60,18 +63,51 @@ template<typename Map> int sorted_index(const std::vector<std::string> &order, c
 	return i;
 }
 
-// The head of the sources not connected to OBS's audio: a quiet line on a faint fill, then the rows.
+// The head of the sources not connected to OBS's audio: a quiet line on a faint fill; a click (Space, Enter) shows or
+// hides the rows under it.
 class NeedsHead : public QWidget {
+public:
+	std::function<void()> on_click;
+
+	NeedsHead()
+	{
+		setFocusPolicy(Qt::TabFocus); // the frame of the focus for the keyboard, not after a click
+		setCursor(Qt::PointingHandCursor);
+	}
+
 protected:
 	void paintEvent(QPaintEvent *) override
 	{
 		QPainter p(this);
 		QColor fill = palette().color(QPalette::WindowText);
-		fill.setAlpha(10);
+		fill.setAlpha(underMouse() ? 20 : 10);
 		p.fillRect(rect(), fill);
+		if (hasFocus()) {
+			p.setPen(palette().color(QPalette::Highlight));
+			p.drawRect(rect().adjusted(0, 0, -1, -2));
+		}
 		p.end();
 		jb_paint_separator(this);
 	}
+
+	void mouseReleaseEvent(QMouseEvent *e) override
+	{
+		if (e->button() == Qt::LeftButton && rect().contains(e->position().toPoint()) && on_click)
+			on_click();
+	}
+
+	void keyPressEvent(QKeyEvent *e) override
+	{
+		if ((e->key() == Qt::Key_Space || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) &&
+		    on_click) {
+			on_click();
+			return;
+		}
+		QWidget::keyPressEvent(e);
+	}
+
+	void enterEvent(QEnterEvent *) override { update(); }
+	void leaveEvent(QEvent *) override { update(); }
 };
 
 // "Why?": a few lines inside OBS, with the guide one click away. Window-modal, and gone with the dock.
@@ -109,7 +145,9 @@ MonitorDock::MonitorDock(Controller &controller, Router &router)
 	  controller_(&controller),
 	  router_(&router)
 {
-	heard_only_ = config_load().heard_only;
+	const ModuleConfig cfg = config_load();
+	heard_only_ = cfg.heard_only;
+	needs_open_ = cfg.needs_open;
 
 	auto *outer = new QVBoxLayout(this);
 	outer->setContentsMargins(0, 0, 0, 0);
@@ -126,11 +164,11 @@ MonitorDock::MonitorDock(Controller &controller, Router &router)
 	scroll->setWidgetResizable(true);
 	scroll->setFrameShape(QFrame::NoFrame);
 	scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-	auto *content = new QWidget;
-	auto *col = new QVBoxLayout(content);
+	content_ = new QWidget;
+	auto *col = new QVBoxLayout(content_);
 	col->setContentsMargins(0, 0, 0, 0);
 	col->setSpacing(0);
-	scroll->setWidget(content);
+	scroll->setWidget(content_);
 	outer->addWidget(scroll, 1);
 
 	empty_ = new QLabel(jb_tr("Empty"));
@@ -145,7 +183,11 @@ MonitorDock::MonitorDock(Controller &controller, Router &router)
 	rows_layout_->setSpacing(0);
 	col->addWidget(rows);
 
-	needs_head_ = new NeedsHead;
+	auto *needs_head = new NeedsHead;
+	needs_head->on_click = [this] {
+		toggle_needs();
+	};
+	needs_head_ = needs_head;
 	needs_head_->setFixedHeight(24);
 	auto *head = new QHBoxLayout(needs_head_);
 	head->setContentsMargins(8, 0, 8, 1);
@@ -156,11 +198,11 @@ MonitorDock::MonitorDock(Controller &controller, Router &router)
 	head->addWidget(needs_label_);
 	needs_head_->setVisible(false);
 	col->addWidget(needs_head_);
-	auto *needs = new QWidget;
-	needs_layout_ = new QVBoxLayout(needs);
+	needs_box_ = new QWidget;
+	needs_layout_ = new QVBoxLayout(needs_box_);
 	needs_layout_->setContentsMargins(0, 0, 0, 0);
 	needs_layout_->setSpacing(0);
-	col->addWidget(needs);
+	col->addWidget(needs_box_);
 	col->addStretch(1);
 
 	meters_ = new QTimer(this);
@@ -296,7 +338,7 @@ void MonitorDock::render()
 	const QString dev = !snap->device_name.empty() ? QString::fromStdString(snap->device_name)
 						       : QString::fromStdString(snap->device_id);
 	const RoutingView &v = snap->routing;
-	band_->show_view(v, dev, narrow_);
+	band_->show_view(v, dev);
 	menu_recheck_->setEnabled(v.line == jbm::RoutingLine::Clean || v.line == jbm::RoutingLine::Routed);
 	menu_undo_->setVisible(v.routed);
 	render_rows(*snap);
@@ -378,16 +420,38 @@ void MonitorDock::render_needs(const Snapshot &snap)
 		found->second->set_name(name);
 	}
 
-	// R52, R53: always at the end of the list; amber when they may have sound that no capture brings to the stream
+	// R52, R53: always at the end of the list, folded into their line until it is clicked; amber when they may have
+	// sound that no capture brings to the stream
 	const int n = static_cast<int>(needs_rows_.size());
 	needs_head_->setVisible(n > 0);
+	needs_box_->setVisible(n > 0 && needs_open_);
 	const QString head = jb_tr("Needs.Head").arg(n);
 	needs_label_->setText(head);
+	needs_label_->tail = QString(" ") + QChar(needs_open_ ? 0x25BE : 0x25B8); // ▾ open, ▸ folded
 	needs_label_->color = snap.unrouted_unheard ? jb_amber() : jb_quiet(this);
 	needs_label_->update();
 	const QString tip = jb_tr(snap.unrouted_unheard ? "Needs.Warning" : "Needs.Hint");
 	needs_head_->setToolTip(tip);
 	needs_head_->setAccessibleName(head + ". " + tip);
+}
+
+void MonitorDock::toggle_needs()
+{
+	needs_open_ = !needs_open_;
+	ModuleConfig cfg = config_load();
+	cfg.needs_open = needs_open_;
+	config_save(cfg);
+	// Folding at the end of a scrolled list would shorten it and pull the line down under the pointer: the list keeps
+	// its height until the pointer leaves the dock.
+	if (!needs_open_)
+		content_->setMinimumHeight(content_->height());
+	render();
+}
+
+void MonitorDock::leaveEvent(QEvent *e)
+{
+	QWidget::leaveEvent(e);
+	content_->setMinimumHeight(0);
 }
 
 // The meters: one timer for the dock, and only the rows on screen read their source's peak.

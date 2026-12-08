@@ -23,7 +23,7 @@ class StatusBand;
 enum class BandAct;
 
 // The «Громкость для меня» dock: the status band, one row per audio source and, at the end of the list, the browser
-// sources not connected to OBS's audio. It draws from the controller's snapshot and never reads libobs state. T-UI
+// sources not connected to OBS's audio, folded into one line until it is clicked. It draws from the controller's snapshot and never reads libobs state. T-UI
 // only, except request_render().
 class MonitorDock : public QWidget {
 public:
@@ -39,6 +39,7 @@ public:
 
 protected:
 	void resizeEvent(QResizeEvent *) override;
+	void leaveEvent(QEvent *) override;
 
 private:
 	void render();
@@ -46,6 +47,7 @@ private:
 	void on_band(BandAct);
 	void render_rows(const Snapshot &);
 	void render_needs(const Snapshot &);
+	void toggle_needs();
 	void update_meters();
 
 	Controller *controller_;
@@ -55,10 +57,12 @@ private:
 	StatusBand *band_ = nullptr;
 	QAction *menu_recheck_ = nullptr, *menu_undo_ = nullptr, *menu_heard_ = nullptr;
 	QLabel *empty_ = nullptr;
+	QWidget *content_ = nullptr;
 	QVBoxLayout *rows_layout_ = nullptr;
 	QWidget *needs_head_ = nullptr;
 	ElidedLabel *needs_label_ = nullptr;
 	QVBoxLayout *needs_layout_ = nullptr;
+	QWidget *needs_box_ = nullptr;
 	QTimer *meters_ = nullptr;
 
 	std::vector<std::string> row_order_; // uuids, top to bottom
@@ -67,6 +71,7 @@ private:
 	std::map<std::string, NeedsRow *> needs_rows_;
 	bool narrow_ = false;
 	bool heard_only_ = false;
+	bool needs_open_ = false;
 };
 
 // The module's side of the dock; T-UI. dock_create registers the dock with OBS (it must happen in

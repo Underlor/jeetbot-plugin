@@ -1,9 +1,10 @@
 """The dock in each state, saved as PNGs under /tmp/shots for a person to look at (no pixel assert): the status band in
 every routing state (R56, R57, R59-R66) and the list at the sizes the dock is drawn for (340x280 as OBS first shows it,
-340x600, and 240x400 where every slider goes to a second line). The band's buttons are clicked with the mouse here, so
+340x600, and 240x400 and 235x400 where every slider goes to a second line). The band's buttons are clicked with the mouse here, so
 these tests also show that a click reaches the router. Needs the bench interface for the states that only the dock
 can set: the own level, the pause, the hint."""
 import configparser
+import json
 import os
 import subprocess
 import time
@@ -11,9 +12,9 @@ import time
 import pytest
 
 from lib.mixer import mixer_setup
-from lib.obsbench import ASSETS, CONFIG, wait_until
+from lib.obsbench import ASSETS, CONFIG, PLUGIN_CONFIG, wait_until
 from routing import add_capture as add_mixer_capture
-from routing import monitor_on, route_ends, run_check
+from routing import monitor_on, route, route_ends, run_check
 
 SHOTS = "/tmp/shots"
 TITLE_H = 22  # the floating dock's own title bar (no window manager here)
@@ -259,3 +260,73 @@ def test_dock_band_more_screenshot(bench, lang):
         wait_until(lambda: bench.state()["ask_playing"], ceiling=5, what="the signal again")
         assert bench.bench_req("test_answer", {"heard": False}) == {"ok": True}
         wait_until(lambda: len(route_ends()) > n, ceiling=60, what="the end of Enable")
+
+
+# what a streamer's collection holds: browser sources added for alerts, chat, TTS, never connected to OBS's audio
+NOT_CONNECTED = ["fhd modalerts", "ModAlerts - Widget", "SR", "sr", "Браузер", "Викторина", "Медиа Алерт", "модалерт",
+                 "субтитры", "Чатик", "TTS", "Голосование", "Цель доната"]
+FIT_SIZES = {"235": (235, 400), "340": (340, 280), "340-tall": (340, 600)}
+
+
+def needs_open():
+    with open(PLUGIN_CONFIG) as f:
+        return json.load(f).get("needs_open", False)
+
+
+def click_needs(bench):
+    """The line of the not connected sources, under the rows of a dock tall enough for all of them, then the pointer
+    off the dock."""
+    rows = sum(1 for s in bench.state()["sources"] if s["state"] not in ("needs_setup", "hidden"))
+    x, y, w, _h = size_dock(340, 600)
+    xdo("mousemove", str(x + w // 2), str(y + TITLE_H + 58 + rows * 28 + 12), "click", "1")
+    time.sleep(1)
+    xdo("mousemove", str(x + w + 100), str(y + 10))
+
+
+def fit_shots(bench, name, lang, sizes=FIT_SIZES):
+    for suffix, (w, h) in sizes.items():
+        shot(bench, f"fit-{name}-{suffix}", lang, w, h)
+
+
+@pytest.mark.parametrize("lang", ["ru-RU", "en-US"])
+def test_dock_fit_screenshot(bench, lang):
+    """A dock as narrow as 235 px with the long names of a real setup: the headline gives way to its short form, the
+    device is named by its product, the 13 not connected browser sources fold into one line at the end of the list
+    (R52) that a click opens and closes, and the dock remembers which. The band not checked (R56), moved (R62) and the
+    leak (R61), each at 235x400, 340x280 and 340x600."""
+    restart_in(bench, lang)
+    with mixer_setup(bench, "real") as m:
+        monitor_on(bench, m.names["virt"], "virt")
+        add_mixer_capture(bench, m, "Микрофон", "pulse_input_capture", "streammic")
+        for name in ("Музыка", "Звуки игры", "Discord", "Сцена «Общение»: музыка на фоне без слов"):
+            bench.add_media(name)
+        for name in NOT_CONNECTED:
+            bench.ws.create_input("bench", name, "browser_source",  # silent: a check needs a quiet stream bus
+                                  {"url": "about:blank", "reroute_audio": False, "width": 64, "height": 64}, True)
+        for name in NOT_CONNECTED:
+            bench.wait_state(name, "needs_setup")
+        assert bench.set_own("Музыка", -10) == {"ok": True}
+        set_source(bench, "Discord", state="own", db=-18.0)
+        wait_until(lambda: bench.state()["routing"] == "unchecked", what="the routing line unchecked")
+        time.sleep(2)
+        assert not needs_open()
+        fit_shots(bench, "unchecked", lang)  # folded: one line at the end
+
+        click_needs(bench)
+        wait_until(needs_open, ceiling=10, what="the open section saved in config.json")
+        fit_shots(bench, "open", lang)
+
+        assert route(bench) == "routed"
+        wait_until(lambda: bench.state()["routing"] == "routed", what="the routing line routed")
+        # a row "as in stream" only now: OBS's own monitoring would have made the stream bus too loud to check
+        bench.ws.set_input_audio_monitor_type("Звуки игры", "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
+        bench.wait_state("Звуки игры", "stock")
+        fit_shots(bench, "routed", lang)  # "Heard in: Arctis Nova Pro Wireless"
+
+        assert bench.bench_req("monitor_route_undo") == {"ok": True}
+        wait_until(lambda: bench.state()["routing"] == "leak_fix", what="the routing line leak_fix")
+        fit_shots(bench, "leak", lang)
+
+        click_needs(bench)
+        wait_until(lambda: not needs_open(), ceiling=10, what="the folded section saved in config.json")
+        fit_shots(bench, "folded", lang, {"340-tall": FIT_SIZES["340-tall"]})

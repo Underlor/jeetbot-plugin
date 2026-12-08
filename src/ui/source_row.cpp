@@ -33,8 +33,9 @@ constexpr float kKeyStepDb = 0.1f;   // an arrow key
 constexpr float kPageStepDb = 1.0f;  // Page Up / Page Down, and one notch of the wheel
 constexpr float kMeterFallDb = 1.2f; // per frame of the dock's meter timer (33 ms): about 36 dB a second
 // The value cell is 80 px, or as wide as the longest value in this locale and font needs: a cut "as in stream" would
-// say nothing. The name gives the room back: 96 px in a dock of 340, less only while the scroll bar is shown.
-constexpr int kSliderW = 112, kValueW = 80, kNameMinW = 80;
+// say nothing. The name gives the room back: 96 px in a dock of 340, less while the scroll bar or a warning sign is
+// shown, down to 56 px, so that the value cell is never pushed past the dock's edge.
+constexpr int kSliderW = 112, kValueW = 80, kNameMinW = 56;
 const QColor kMeterGreen(0x5d, 0xbb, 0x63);
 
 // The level slider. The wheel changes it only while it has focus (as OBS's mixer sliders do), so that scrolling
@@ -223,8 +224,9 @@ void ElidedLabel::paintEvent(QPaintEvent *)
 	const Qt::Alignment h = alignment() & Qt::AlignHorizontal_Mask;
 	const QFontMetrics fm = fontMetrics();
 	const int room = std::max(0, width() - fm.horizontalAdvance(tail));
+	const QString t = short_text.isEmpty() || fm.horizontalAdvance(text()) <= room ? text() : short_text;
 	p.drawText(rect(), static_cast<int>(h ? h : Qt::AlignLeft) | Qt::AlignVCenter,
-		   fm.elidedText(text(), Qt::ElideRight, room) + tail);
+		   fm.elidedText(t, Qt::ElideRight, room) + tail);
 }
 
 void open_properties(const std::string &uuid)
@@ -516,6 +518,9 @@ NeedsRow::NeedsRow(const std::string &uuid, const QString &name, QWidget *parent
 	auto *connect_button = new QPushButton(jb_tr("Needs.Connect"));
 	connect_button->setAutoDefault(true); // Enter presses it, as Space does
 	connect_button->setFixedHeight(22);
+	// as wide as its word, at the right edge: the name takes the rest
+	connect_button->setStyleSheet("QPushButton { min-width: 0; padding: 0 8px; }");
+	connect_button->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 	connect_button->setToolTip(jb_tr("Needs.Hint"));
 
 	auto *row = new QHBoxLayout(this);

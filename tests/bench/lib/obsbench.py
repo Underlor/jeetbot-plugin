@@ -316,11 +316,13 @@ class Bench:
         """Puts the pristine seeded collection and profile back and selects the collection, so that the next test
         starts from them."""
         shutil.copy(PROFILE_SEED, PROFILE)
-        # the routing-check results the plugin keeps go too; its other settings stay
+        # the routing-check results the plugin keeps go too, and the dock's not connected sources fold again; its
+        # other settings stay
         if os.path.exists(PLUGIN_CONFIG):
             with open(PLUGIN_CONFIG) as f:
                 cfg = json.load(f)
             cfg.pop("results", None)
+            cfg.pop("needs_open", None)
             with open(PLUGIN_CONFIG, "w") as f:
                 json.dump(cfg, f)
         for f in os.listdir(f"{CONFIG}/basic/scenes"):

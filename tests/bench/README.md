@@ -119,6 +119,7 @@ signals itself, in `asan.*`.
   on a clean setup (`monitor_recheck`) (R14, R56, R57, R60, R61).
 - `test_dock_screenshot.py`: the dock as PNGs for a person to compare with the design (no pixel assert): the status
   band in each routing state, clicked with the mouse where a click starts the state, and the list at 340x280, 340x600
-  and 240x400, in Russian and English. `test_dock_input.py`: the sliders under the wheel and the keys.
+  and 240x400, in Russian and English; `test_dock_fit_screenshot` the same at 235x400 with the long device names of a
+  real mixer (mixer variant `real`) and 13 not connected browser sources, folded and opened by a click. `test_dock_input.py`: the sliders under the wheel and the keys.
 - `test_router.py`: "Enable" and "Undo" (R62-R68) on the same mixer: the move, the ask step, the profile's `[Audio]` keys
   and `[Jeetbot]` record, restart, user and profile switches, a lost device, stock sources after the move.

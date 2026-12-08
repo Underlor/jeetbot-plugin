@@ -11,7 +11,8 @@ Variants: "bleed" (the stream-bus loopback at -40 dB, and a -70 dBFS noise floor
 microphone path has; without it the bled marker would be quieter than what counts as a silent input), "noise" (one more
 sink `noisy` that paplay feeds -15 dBFS of noise, for an output capture too loud to check), "no_ears" (no loopback to
 hw, so nothing proves the streamer hears another device), "named" (descriptions that share a product name in
-parentheses, for the ask step)."""
+parentheses, for the ask step), "real" (the plain mixer with the long Windows names of a real one, for the dock's
+screenshots)."""
 import contextlib
 import math
 import os
@@ -27,6 +28,9 @@ MIXER_KINDS = ["plain", "bleed", "noise", "no_ears", "named"]
 NAMES = {
     "plain": {"virt": "Virt", "hw": "Headset", "streammix": "Streammix"},
     "named": {"virt": "Speakers (Bench Nova)", "hw": "Headset (Bench Nova Chat)", "streammix": "Streammix"},
+    "real": {"virt": "SteelSeries Sonar - Gaming (SteelSeries Sonar Virtual Audio Device)",
+             "hw": "Наушники (Arctis Nova Pro Wireless)",
+             "streammix": "SteelSeries Sonar - Stream (SteelSeries Sonar Virtual Audio Device)"},
 }
 
 
@@ -60,7 +64,7 @@ def sink_input_of(module):
 class Mixer:
     def __init__(self, kind="plain"):
         self.kind = kind
-        self.names = NAMES["named" if kind == "named" else "plain"]
+        self.names = NAMES.get(kind, NAMES["plain"])
         self.modules = {}
         self.extra = []
 

@@ -100,6 +100,7 @@ ModuleConfig config_load()
 		return cfg;
 	cfg.dock_shown_once = obs_data_get_bool(data, "dock_shown_once");
 	cfg.heard_only = obs_data_get_bool(data, "heard_only");
+	cfg.needs_open = obs_data_get_bool(data, "needs_open");
 	cfg.results = read_results(data);
 	obs_data_release(data);
 	return cfg;
@@ -117,6 +118,7 @@ bool config_save(const ModuleConfig &cfg)
 	obs_data_set_int(data, "v", kConfigVersion);
 	obs_data_set_bool(data, "dock_shown_once", cfg.dock_shown_once);
 	obs_data_set_bool(data, "heard_only", cfg.heard_only);
+	obs_data_set_bool(data, "needs_open", cfg.needs_open);
 	write_results(data, cfg.results);
 	const bool ok = obs_data_save_json_safe(data, path.p, "tmp", "bak");
 	obs_data_release(data);
