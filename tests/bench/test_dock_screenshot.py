@@ -291,6 +291,7 @@ def fit_shots(bench, name, lang, sizes=FIT_SIZES):
 @pytest.mark.parametrize("lang", ["ru-RU", "en-US"])
 def test_dock_fit_screenshot(bench, lang):
     """A dock as narrow as 235 px with the long names of a real setup: the headline gives way to its short form, the
+    buttons "Check and set up" and "Why?" to theirs where the full ones would cut the sound hint, the
     device is named by its product, the 13 not connected browser sources fold into one line at the end of the list
     (R52) that a click opens and closes, and the dock remembers which. The band not checked (R56), moved (R62) and the
     leak (R61), each at 235x400, 340x280 and 340x600."""

@@ -1,5 +1,6 @@
 #include "ui/band.hpp"
 
+#include <obs-module.h>
 #include <util/platform.h>
 
 #include <QHBoxLayout>
@@ -23,6 +24,7 @@ namespace {
 
 constexpr int kSlotWide = 106;     // "Play signal" and "Again" share a slot: neither moves the buttons after it
 constexpr int kSlotNo = 52;        // "No"
+constexpr int kRowSpacing = 6;     // between the buttons and the hint
 constexpr int kFrameMs = 33;       // the progress line
 constexpr double kCheckTauS = 3.0; // a check has no known length: the line closes in on the end, never reaches it
 
@@ -287,6 +289,14 @@ void set_hint(Spec &s, const char *key)
 	s.hint_short = jb_tr((std::string(key) + ".Short").c_str());
 }
 
+// The short label of a button where the locale has one ("<key>.Short"), else empty.
+QString short_label(const char *key)
+{
+	const char *out = nullptr;
+	return key && obs_module_get_string((std::string(key) + ".Short").c_str(), &out) ? QString::fromUtf8(out)
+											 : QString();
+}
+
 // Every routing line as the band shows it (R56, R57, R59-R66).
 Spec spec_of(const RoutingView &v, const QString &device)
 {
@@ -437,7 +447,7 @@ StatusBand::StatusBand(QWidget *parent) : QFrame(parent)
 
 	auto *bottom = new QHBoxLayout;
 	bottom->setContentsMargins(0, 0, 0, 0);
-	bottom->setSpacing(6);
+	bottom->setSpacing(kRowSpacing);
 	QFont small = font();
 	small.setPointSizeF(small.pointSizeF() * 11.0 / 12.0);
 	for (int i = 0; i < 3; i++) {
@@ -459,10 +469,10 @@ StatusBand::StatusBand(QWidget *parent) : QFrame(parent)
 	info_->setVisible(false);
 	bottom->addWidget(info_, 1);
 	bottom->addWidget(hint_, 1);
-	auto *bottomw = new QWidget;
-	bottomw->setFixedHeight(24);
-	bottomw->setLayout(bottom);
-	col->addWidget(bottomw);
+	row_ = new QWidget;
+	row_->setFixedHeight(24);
+	row_->setLayout(bottom);
+	col->addWidget(row_);
 
 	progress_ = new QWidget(this);
 	progress_->setAutoFillBackground(true);
@@ -498,23 +508,32 @@ void StatusBand::show_view(const RoutingView &v, const QString &device)
 	checking_ = s.keep;
 	for (int i = 0; i < 3; i++) {
 		QPushButton *b = buttons_[i];
-		QString label;
+		QString label, label_short;
 		int width = 0;
 		bool enabled = false, primary = false;
 		if (s.keep) { // the buttons of the state the check started from, all disabled
 			acts_[i] = BandAct::None;
-			label = kept_.any ? kept_.label[i] : (i == 0 ? jb_tr("Band.CheckSetup") : QString());
+			const bool first = !kept_.any && i == 0;
+			label = kept_.any ? kept_.label[i] : (first ? jb_tr("Band.CheckSetup") : QString());
+			label_short = kept_.any ? kept_.label_short[i]
+						: (first ? short_label("Band.CheckSetup") : QString());
 			width = kept_.width[i];
 		} else {
 			acts_[i] = s.btn[i].act;
 			label = s.btn[i].key ? jb_tr(s.btn[i].key) : QString();
+			label_short = short_label(s.btn[i].key);
 			width = s.btn[i].width;
 			enabled = s.btn[i].enabled;
 			primary = s.btn[i].primary;
 			kept_.label[i] = label;
+			kept_.label_short[i] = label_short;
 			kept_.width[i] = width;
 		}
+		full_[i] = label;
+		short_[i] = label_short;
 		b->setText(label);
+		b->setToolTip(label_short.isEmpty() ? QString() : label);
+		b->setAccessibleName(label);
 		b->setVisible(!label.isEmpty());
 		b->setEnabled(enabled);
 		if (width > 0) {
@@ -558,6 +577,7 @@ void StatusBand::show_view(const RoutingView &v, const QString &device)
 	info_->setToolTip(s.info_tip);
 	info_->setVisible(!s.info.isEmpty());
 	info_->update();
+	fit_buttons();
 
 	// The progress line: a check from its start; a question from now to its deadline.
 	Progress prog = Progress::None;
@@ -584,8 +604,42 @@ void StatusBand::show_view(const RoutingView &v, const QString &device)
 
 void StatusBand::resizeEvent(QResizeEvent *e)
 {
-	QFrame::resizeEvent(e);
+	QFrame::resizeEvent(e); // the layout has already placed the rows
+	fit_buttons();
 	place_progress();
+}
+
+// The buttons with a short form take it only where their full labels would cut the short form of the sound hint after
+// them ("тихо, 8 с"). A hint with no short form (the live ones) leaves the buttons as they are.
+void StatusBand::fit_buttons()
+{
+	bool any_short = false;
+	for (int i = 0; i < 3; i++)
+		any_short |= !buttons_[i]->isHidden() && !short_[i].isEmpty();
+	if (!any_short)
+		return;
+	const auto set = [this](int i, const QString &label) {
+		QPushButton *b = buttons_[i];
+		b->setText(label);
+		b->setMinimumWidth(b->sizeHint().width());
+	};
+	int need = 0;
+	for (int i = 0; i < 3; i++) {
+		if (buttons_[i]->isHidden())
+			continue;
+		if (!short_[i].isEmpty())
+			set(i, full_[i]);
+		need += buttons_[i]->minimumWidth() + kRowSpacing;
+	}
+	if (hint_->isHidden() || hint_->short_text.isEmpty())
+		return;
+	const QFontMetrics fm = hint_->fontMetrics();
+	need += fm.horizontalAdvance(hint_->short_text) + fm.horizontalAdvance(hint_->tail);
+	if (need <= row_->width())
+		return;
+	for (int i = 0; i < 3; i++)
+		if (!buttons_[i]->isHidden() && !short_[i].isEmpty())
+			set(i, short_[i]);
 }
 
 void StatusBand::place_progress()
