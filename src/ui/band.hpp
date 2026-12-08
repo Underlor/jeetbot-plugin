@@ -1,0 +1,76 @@
+#pragma once
+
+#include <QFrame>
+#include <QString>
+
+#include <cstdint>
+#include <functional>
+#include <string>
+
+#include "obs/controller.hpp"
+
+class QPushButton;
+class QTimer;
+class QToolButton;
+
+class BandIcon;
+class BandInfo;
+class ElidedLabel;
+
+class QPainter;
+class QPalette;
+class QRectF;
+
+enum class IconKind { Info, Spin, Warn, Ok, Live, Refresh, Plug, Ask, Loud };
+// The band's state icons, drawn in r (any size; drawn on a 24-unit grid).
+void paint_icon(QPainter &, IconKind, const QRectF &r, const QPalette &);
+
+// What a button of the band does; the dock carries it out.
+enum class BandAct { None, CheckSetup, Check, Fix, Why, WhatToDo, Undo, Play, Yes, No, CancelRecheck };
+
+// The status band at the top of the dock (R56-R66): an icon, a one-line headline and "⋯" on the first row; button
+// slots at fixed places and a quiet hint (the sound warning of the button that plays one) on the second; a thin
+// progress line along the bottom while a check runs or a question waits. 58 px in every state, so nothing under it
+// ever moves. Colours of its own only for a leak and a missing device: a translucent amber frame. T-UI only.
+class StatusBand : public QFrame {
+public:
+	static constexpr int kHeight = 58;
+
+	explicit StatusBand(QWidget *parent = nullptr);
+
+	// device: the monitoring device, for the line of a working setup. narrow: the short sound hints.
+	void show_view(const RoutingView &, const QString &device, bool narrow);
+	QToolButton *more() const { return more_; }
+
+	std::function<void(BandAct)> on_act;
+
+protected:
+	void resizeEvent(QResizeEvent *) override;
+
+private:
+	enum class Progress { None, Checking, Ask };
+	void place_progress();
+
+	BandIcon *icon_;
+	ElidedLabel *head_;
+	QToolButton *more_;
+	QPushButton *buttons_[3];
+	BandAct acts_[3] = {BandAct::None, BandAct::None, BandAct::None};
+	ElidedLabel *hint_;
+	BandInfo *info_;
+	QWidget *progress_;
+	QTimer *timer_;
+	Progress prog_ = Progress::None;
+	uint64_t prog_from_ns_ = 0, prog_to_ns_ = 0;
+	bool amber_ = false;
+	bool styled_ = false;
+
+	// What the second row showed before a check began: the check keeps it, disabled.
+	struct Kept {
+		QString label[3];
+		int width[3] = {0, 0, 0};
+		QString hint, hint_tail;
+		bool any = false;
+	} kept_;
+	bool checking_ = false;
+};

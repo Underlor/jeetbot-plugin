@@ -1,4 +1,4 @@
-"""Teardown against everything else that uses a tap (R45): sources are created and removed while the refresh button, level
+"""Teardown against everything else that uses a tap (R45): sources are created and removed while "Restart sound", level
 changes and OBS's own monitoring hit them. Nothing may be used after its release, every twin is released exactly once,
 and a source that stays in own plays at its level afterwards.
 

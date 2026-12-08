@@ -74,7 +74,7 @@ def test_takeover_from_stock_no_double(bench):
 
 
 def test_use_stock_roundtrip(bench):
-    """R5: the "=" button lets go of the source first, then switches OBS's monitoring on, and the saved mode becomes
+    """R5: "As in stream" (the value menu) lets go of the source first, then switches OBS's monitoring on, and the saved mode becomes
     off: the source stays in stock (no flip back to own on a later pass) and plays once, at the fader level."""
     solo(bench)
     bench.ws.set_input_volume(MEDIA, vol_db=-6.0)

@@ -1,5 +1,8 @@
-"""The dock in each state, saved as PNGs under /tmp/shots for a person to look at (no pixel assert). Needs the
-bench interface for the states that only the dock can set: the own level, the pause, the hint."""
+"""The dock in each state, saved as PNGs under /tmp/shots for a person to look at (no pixel assert): the status band in
+every routing state (R56, R57, R59-R66) and the list at the sizes the dock is drawn for (340x280 as OBS first shows it,
+340x600, and 240x400 where every slider goes to a second line). The band's buttons are clicked with the mouse here, so
+these tests also show that a click reaches the router. Needs the bench interface for the states that only the dock
+can set: the own level, the pause, the hint."""
 import configparser
 import os
 import subprocess
@@ -10,10 +13,11 @@ import pytest
 from lib.mixer import mixer_setup
 from lib.obsbench import ASSETS, CONFIG, wait_until
 from routing import add_capture as add_mixer_capture
-from routing import monitor_on, route, run_check
+from routing import monitor_on, route_ends, run_check
 
 SHOTS = "/tmp/shots"
-LANGS = ["en-US", "ru-RU"]
+TITLE_H = 22  # the floating dock's own title bar (no window manager here)
+BUTTONS_Y = 4 + 20 + 4 + 12  # the middle of the band's button row, under its padding and first row
 
 
 def set_language(lang):
@@ -53,17 +57,38 @@ def dock_geometry():
     return int(g["X"]), int(g["Y"]), int(g["WIDTH"]), int(g["HEIGHT"])
 
 
-def shot(bench, name, lang):
-    """PNG of the dock window alone."""
+def size_dock(w=340, h=280):
+    """The dock's area w x h, its title bar on top; no window manager here: the window is ours to size."""
     wait_until(dock_window, ceiling=20, what="the dock window")
-    xdo("windowsize", dock_window()[0], "360", "760")  # no window manager here: the window is ours to size
+    xdo("windowsize", dock_window()[0], str(w), str(h + TITLE_H))
     time.sleep(1.5)  # the redraw is posted to the UI thread
-    wait_until(dock_geometry, ceiling=20, what="the dock window")
-    x, y, w, h = dock_geometry()
+    return wait_until(dock_geometry, ceiling=20, what="the dock window")
+
+
+def grab(name, lang):
+    """PNG of the dock window as it is now, not resized (for the states that last a second or two)."""
+    x, y, w, h = wait_until(dock_geometry, ceiling=20, what="the dock window")
     path = f"{SHOTS}/dock-{lang}-{name}.png"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "x11grab", "-i", os.environ.get("DISPLAY", ":99"),
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-i", os.environ.get("DISPLAY", ":99"),
                     "-vf", f"crop={w}:{h}:{x}:{y}", "-frames:v", "1", path], check=True)
     return path
+
+
+def shot(bench, name, lang, w=340, h=280):
+    size_dock(w, h)
+    return grab(name, lang)
+
+
+def click_band(x_in_band):
+    """A click on the band's button row, x_in_band px from the dock's left edge."""
+    x, y, _w, _h = wait_until(dock_geometry, ceiling=20, what="the dock window")
+    xdo("mousemove", str(x + x_in_band), str(y + TITLE_H + BUTTONS_Y), "click", "1")
+
+
+def click_more():
+    """The band's "⋯", at the right end of its first row."""
+    x, y, w, _h = wait_until(dock_geometry, ceiling=20, what="the dock window")
+    xdo("mousemove", str(x + w - 7 - 11), str(y + TITLE_H + 4 + 10), "click", "1")
 
 
 def add_capture(bench, name, device):
@@ -82,10 +107,10 @@ def set_source(bench, source, **fields):
 
 
 def build_sources(bench):
-    """Stock, Off, own, own muted, monitor only (31 and 32), the Audio Monitor hint where the filter exists, and two
-    browser sources without "Control audio via OBS"."""
+    """Stock, Off, own, own muted, monitor only (31 and 32), the Audio Monitor sign where the filter exists (R50), a
+    long name, and two browser sources without "Control audio via OBS" at the end of the list (R52)."""
     ws = bench.ws
-    for name in ("Music", "Intro", "Voice", "Alerts", "Solo"):
+    for name in ("Music", "Intro", "Voice", "Alerts", "Solo", "Сцена «Общение»: музыка на фоне без слов"):
         bench.add_media(name)
     ws.set_input_audio_monitor_type("Music", "OBS_MONITORING_TYPE_MONITOR_AND_OUTPUT")
     ws.set_input_volume("Music", vol_db=-6.0)
@@ -99,74 +124,90 @@ def build_sources(bench):
     set_source(bench, "Voice", state="own", db=-18.0)
     set_source(bench, "Alerts", state="own", db=-30.0)
     set_source(bench, "Alerts", muted=True)
+    set_source(bench, "Intro", state="own", db=-12.0)
     try:  # the filter of Audio Monitor, when that plugin is installed in the image
         ws.create_source_filter("Music", "am", "audio_monitor", {})
-    except Exception:  # noqa: BLE001 - no such filter kind here: the hint is not shot
+    except Exception:  # noqa: BLE001 - no such filter kind here: the sign is not shot
         pass
 
 
-@pytest.mark.parametrize("lang,full", [("ru-RU", True), ("en-US", False)])
-def test_dock_screenshot(bench, lang, full):
+def restart_in(bench, lang):
     bench.stop_obs()  # OBS writes global.ini on exit: the language is set while it is not running
     set_language(lang)
     bench.restart_obs()
-    ws = bench.ws
+
+
+@pytest.mark.parametrize("lang", ["ru-RU", "en-US"])
+def test_dock_screenshot(bench, lang):
+    """The list: rows in every state, the sources not connected at the end (R52; amber while no capture is live, R53),
+    a leak with its paused rows and the doubled stock row (R31, R61, R65), the narrow layout."""
+    restart_in(bench, lang)
     bench.set_monitoring_device("Monitor", "mon")  # explicit, so that only a capture of "mon" matches it
+    time.sleep(2)
+    shot(bench, "empty", lang)
     build_sources(bench)
     time.sleep(3)
-    if full:
-        shot(bench, "states-warning", lang)  # no capture is live: the summary line warns (R53)
-        add_capture(bench, "Other output", "mon2.monitor")  # a live capture of another device: no conflict
-        time.sleep(3)
-        shot(bench, "states-plain", lang)
+    shot(bench, "first", lang)  # no capture is live: the head of the not connected sources is amber (R53)
+    shot(bench, "first-tall", lang, 340, 600)
+    shot(bench, "first-narrow", lang, 240, 400)
+    add_capture(bench, "Other output", "mon2.monitor")  # a live capture of another device: no conflict
+    time.sleep(3)
+    shot(bench, "plain", lang)
     add_capture(bench, "Desktop Audio", "mon.monitor")
     wait_until(lambda: bench.state()["conflict"]["active"], what="the conflict")
     time.sleep(3)
-    shot(bench, "leak", lang)  # the routing line of R61; the block of browser sources without audio control, collapsed (R52)
-    if full:
-        click_summary()
-        shot(bench, "leak-needs-expanded", lang)  # the same block expanded by the click, one row each (R52)
-        ws.set_input_mute("Desktop Audio", True)  # the conflict ends: own rows play again
-        time.sleep(3)
-        shot(bench, "after-conflict", lang)
+    shot(bench, "leak", lang)  # the band of R61; own rows paused, the stock row warns (R65)
+    shot(bench, "leak-narrow", lang, 240, 400)
+    shot(bench, "leak-tall", lang, 340, 600)
+    bench.ws.set_input_mute("Desktop Audio", True)  # the conflict ends: own rows play again
+    time.sleep(3)
+    shot(bench, "after-conflict", lang)
 
 
-def click_summary():
-    """Click the summary line of the block: the bottom edge of the dock when the block is collapsed."""
-    x, y, w, h = wait_until(dock_geometry, ceiling=20, what="the dock window")
-    xdo("mousemove", str(x + 40), str(y + h - 14), "click", "1")
-    time.sleep(1)
-
-
-def routing_shot(bench, line, lang):
+def routing_shot(bench, line, lang, name=None, w=340, h=280):
     wait_until(lambda: bench.state()["routing"] == line, what=f"the routing line {line}")
-    shot(bench, f"routing-{line}", lang)
+    shot(bench, f"band-{name or line}", lang, w, h)
 
 
 @pytest.mark.parametrize("lang", ["ru-RU", "en-US"])  # en-US last: later tests read OBS's English dialog titles
-def test_dock_routing_screenshot(bench, lang):
-    """The routing line in its states (R56, R57, R60-R62, R66) on the emulated mixer, and a clean setup with the
-    header's "Check again"."""
-    bench.stop_obs()
-    set_language(lang)
-    bench.restart_obs()
+def test_dock_band_screenshot(bench, lang):
+    """The band in its states on the emulated mixer: not checked (R56), live and not checked (R57), the check that
+    "Check and set up" starts by a click on the band, moved (R62) with the "⋯" menu open, device gone (R66), the leak
+    that "Fix" fixes (R61), also while recording, a clean setup, "Check again" (R56) and the hint (R60)."""
+    restart_in(bench, lang)
     with mixer_setup(bench) as m:
         monitor_on(bench, "Virt", "virt")
         add_mixer_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
         bench.add_media("Music")
         assert bench.set_own("Music", -10) == {"ok": True}
+        routing_shot(bench, "unchecked", lang, "unchecked-narrow", 240, 400)
         routing_shot(bench, "unchecked", lang)
         bench.ws.start_record()
         routing_shot(bench, "blocked", lang)
         os.remove(bench.stop_record())
-        run_check(bench)
-        routing_shot(bench, "leak_fix", lang)
-        assert route(bench) == "routed"
+        wait_until(lambda: bench.state()["blocked_by"] == "", what="no output")
+
+        n = len(route_ends())
+        click_band(7 + 20)  # "Check and set up": a check, then "Enable" when it finds a leak
+        wait_until(lambda: bench.state()["routing"] == "checking", ceiling=10, what="the check from the click")
+        time.sleep(1)
+        grab("band-checking", lang)
+        wait_until(lambda: len(route_ends()) > n, ceiling=60, what="the end of Enable")
+        assert route_ends()[-1] == "routed"
         routing_shot(bench, "routed", lang)
+        click_more()
+        time.sleep(1)
+        grab("band-menu", lang)
+        xdo("key", "Escape")
         m.unload_sink("hw")
         routing_shot(bench, "missing", lang)
         m.reload_sink("hw")
         assert bench.bench_req("monitor_route_undo") == {"ok": True}
+        routing_shot(bench, "leak_fix", lang)
+        bench.ws.start_record()
+        wait_until(lambda: bench.state()["blocked_by"] == "recording", what="recording")
+        routing_shot(bench, "leak_fix", lang, "leak_fix-live")
+        os.remove(bench.stop_record())
         bench.ws.set_input_mute("streammic", True)  # the leak is no longer live: back on a device "Enable" measured
         routing_shot(bench, "clean", lang)
         assert bench.bench_req("monitor_recheck", {"on": True}) == {"ok": True}
@@ -174,3 +215,47 @@ def test_dock_routing_screenshot(bench, lang):
         assert bench.bench_req("monitor_recheck", {"on": False}) == {"ok": True}
         add_mixer_capture(bench, m, "other", "pulse_output_capture", "hw.monitor")  # an input no check covers
         routing_shot(bench, "hint", lang)
+
+
+@pytest.mark.parametrize("lang", ["ru-RU", "en-US"])
+def test_dock_band_more_screenshot(bench, lang):
+    """The band where "Enable" has nowhere to go (R61), an input too loud to check (R59), and the question about a
+    device with no measured proof (R63): "Play signal", then "Yes" and "No" disabled while it plays, then waiting for
+    the answer with the line of the 30 s running down, and "Again" in the slot of "Play signal"."""
+    restart_in(bench, lang)
+    with mixer_setup(bench, "no_ears") as m:
+        monitor_on(bench, "Virt", "virt")
+        add_mixer_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        bench.add_media("Music")
+        assert bench.set_own("Music", -10) == {"ok": True}
+        run_check(bench)
+        routing_shot(bench, "leak_fix", lang)
+        n = len(route_ends())
+        assert bench.bench_req("monitor_route") == {"ok": True}
+        wait_until(lambda: len(route_ends()) > n, ceiling=60, what="the end of Enable")
+        routing_shot(bench, "leak_only", lang)
+    with mixer_setup(bench, "noise") as m:
+        monitor_on(bench, "Virt", "virt")
+        add_mixer_capture(bench, m, "loud", "pulse_output_capture", "noisy.monitor")
+        run_check(bench)
+        routing_shot(bench, "noisy", lang)
+    with mixer_setup(bench, "named") as m:
+        monitor_on(bench, "Speakers (Bench Nova)", "virt")
+        add_mixer_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        size_dock()
+        n = len(route_ends())
+        assert bench.bench_req("monitor_route") == {"ok": True}
+        wait_until(lambda: bench.state()["ask"] == "play", ceiling=40, what="the question")
+        time.sleep(1)
+        grab("band-ask-play", lang)
+        click_band(7 + 53)  # "Play signal", in its 106 px slot
+        wait_until(lambda: bench.state()["ask_playing"], ceiling=5, what="the signal from the click")
+        grab("band-ask-playing", lang)
+        wait_until(lambda: (s := bench.state())["ask"] == "answer" and not s["ask_playing"], ceiling=10,
+                   what="the answer step")
+        time.sleep(4)
+        grab("band-ask-answer", lang)
+        click_band(7 + 53)  # "Again", in the same slot: the signal plays once more
+        wait_until(lambda: bench.state()["ask_playing"], ceiling=5, what="the signal again")
+        assert bench.bench_req("test_answer", {"heard": False}) == {"ok": True}
+        wait_until(lambda: len(route_ends()) > n, ceiling=60, what="the end of Enable")

@@ -10,19 +10,21 @@
 
 #include "obs/controller.hpp"
 
-class QFrame;
+class QAction;
 class QLabel;
-class QPushButton;
-class QToolButton;
+class QTimer;
 class QVBoxLayout;
 class Router;
 
+class ElidedLabel;
 class NeedsRow;
 class SourceRow;
+class StatusBand;
+enum class BandAct;
 
-// The «Громкость для меня» dock: a header, the routing line, one row per audio source and the block of
-// sources that need setup. It draws from the controller's snapshot and never reads libobs state. T-UI only,
-// except request_render().
+// The «Громкость для меня» dock: the status band, one row per audio source and, at the end of the list, the browser
+// sources not connected to OBS's audio. It draws from the controller's snapshot and never reads libobs state. T-UI
+// only, except request_render().
 class MonitorDock : public QWidget {
 public:
 	MonitorDock(Controller &controller, Router &router);
@@ -35,40 +37,36 @@ public:
 	// The controller and the router are about to go away: no further draws or actions.
 	void detach();
 
+protected:
+	void resizeEvent(QResizeEvent *) override;
+
 private:
 	void render();
-	void build_routing();
-	void render_routing(const Snapshot &);
+	void build_menu();
+	void on_band(BandAct);
 	void render_rows(const Snapshot &);
 	void render_needs(const Snapshot &);
-	void set_expanded(bool);
+	void update_meters();
 
 	Controller *controller_;
 	Router *router_;
 	std::atomic<bool> render_pending_{false};
 
-	QLabel *device_ = nullptr;
-	QToolButton *recheck_ = nullptr; // in the header while the setup is checked and clean: "Check again"
-	// The routing line: its text, its buttons (one set, shown by state) and the line under them.
-	QFrame *routing_ = nullptr;
-	QLabel *routing_text_ = nullptr;
-	QLabel *routing_warn_ = nullptr;
-	QPushButton *check_ = nullptr, *enable_ = nullptr, *more_ = nullptr, *howto_ = nullptr, *play_ = nullptr,
-		    *yes_ = nullptr, *no_ = nullptr, *undo_ = nullptr;
+	StatusBand *band_ = nullptr;
+	QAction *menu_recheck_ = nullptr, *menu_undo_ = nullptr, *menu_heard_ = nullptr;
 	QLabel *empty_ = nullptr;
 	QVBoxLayout *rows_layout_ = nullptr;
-	QWidget *needs_box_ = nullptr;
-	QLabel *needs_summary_ = nullptr;
-	QWidget *needs_list_ = nullptr;
+	QWidget *needs_head_ = nullptr;
+	ElidedLabel *needs_label_ = nullptr;
 	QVBoxLayout *needs_layout_ = nullptr;
+	QTimer *meters_ = nullptr;
 
 	std::vector<std::string> row_order_; // uuids, top to bottom
 	std::map<std::string, SourceRow *> rows_;
 	std::vector<std::string> needs_order_;
 	std::map<std::string, NeedsRow *> needs_rows_;
-	bool needs_expanded_ = false; // not stored: starts collapsed in every session
-	bool needs_warning_ = false;
-	int needs_count_ = 0;
+	bool narrow_ = false;
+	bool heard_only_ = false;
 };
 
 // The module's side of the dock; T-UI. dock_create registers the dock with OBS (it must happen in

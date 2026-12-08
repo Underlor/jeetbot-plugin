@@ -6,29 +6,29 @@
 #include <QAction>
 #include <QCollator>
 #include <QDesktopServices>
+#include <QDialog>
 #include <QDockWidget>
-#include <QFontMetrics>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLocale>
+#include <QMenu>
 #include <QMetaObject>
-#include <QKeyEvent>
-#include <QMouseEvent>
 #include <QPainter>
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 #include <QVBoxLayout>
 
 #include <algorithm>
-#include <functional>
 #include <set>
 
 #include "obs/config.hpp"
 #include "obs/router.hpp"
+#include "ui/band.hpp"
 #include "ui/source_row.hpp"
 
 namespace {
@@ -36,62 +36,8 @@ namespace {
 constexpr const char *kDockId = "jeetbot_monitor_dock";
 constexpr const char *kGuideUrl = "https://github.com/Underlor/jeetbot-plugin/blob/master/docs/guide-ru.md";
 constexpr const char *kManualFixAnchor = "#как-настроить-вручную";
-
-// The summary line of the block. A click, Space or Enter calls on_click; Tab reaches it (a click does not focus it)
-// and a faint background shows where the focus is. Its accessible name is its text.
-class ClickLabel : public QLabel {
-public:
-	std::function<void()> on_click;
-
-	ClickLabel() { setFocusPolicy(Qt::TabFocus); }
-
-protected:
-	void mouseReleaseEvent(QMouseEvent *e) override
-	{
-		if (e->button() == Qt::LeftButton && on_click)
-			on_click();
-	}
-
-	void keyPressEvent(QKeyEvent *e) override
-	{
-		if ((e->key() == Qt::Key_Space || e->key() == Qt::Key_Return || e->key() == Qt::Key_Enter) &&
-		    on_click) {
-			on_click();
-			return;
-		}
-		QLabel::keyPressEvent(e);
-	}
-
-	void paintEvent(QPaintEvent *e) override
-	{
-		if (hasFocus()) {
-			QPainter p(this);
-			p.fillRect(rect(), QColor(128, 128, 128, 50));
-		}
-		QLabel::paintEvent(e);
-	}
-};
-
-// 0 one, 1 few, 2 many; which rule applies is a key of the locale file.
-int plural_index(int n)
-{
-	if (jb_tr("Plural.Rule") == "ru") {
-		const int n10 = n % 10, n100 = n % 100;
-		if (n10 == 1 && n100 != 11)
-			return 0;
-		if (n10 >= 2 && n10 <= 4 && (n100 < 10 || n100 >= 20))
-			return 1;
-		return 2;
-	}
-	return n == 1 ? 0 : 2;
-}
-
-// prefix is "Needs.Count"; the three keys under it hold the forms with %1 for the number.
-QString count_text(const std::string &prefix, int n)
-{
-	static const char *const suffix[] = {".One", ".Few", ".Many"};
-	return jb_tr((prefix + suffix[plural_index(n)]).c_str()).arg(n);
-}
+constexpr int kNarrowBelow = 300; // narrower than this, every row puts its slider on a second line
+constexpr int kMeterMs = 33;
 
 void open_guide(const char *anchor = "")
 {
@@ -114,6 +60,48 @@ template<typename Map> int sorted_index(const std::vector<std::string> &order, c
 	return i;
 }
 
+// The head of the sources not connected to OBS's audio: a quiet line on a faint fill, then the rows.
+class NeedsHead : public QWidget {
+protected:
+	void paintEvent(QPaintEvent *) override
+	{
+		QPainter p(this);
+		QColor fill = palette().color(QPalette::WindowText);
+		fill.setAlpha(10);
+		p.fillRect(rect(), fill);
+		p.end();
+		jb_paint_separator(this);
+	}
+};
+
+// "Why?": a few lines inside OBS, with the guide one click away. Window-modal, and gone with the dock.
+void show_why(QWidget *parent)
+{
+	auto *dlg = new QDialog(parent);
+	dlg->setAttribute(Qt::WA_DeleteOnClose);
+	dlg->setWindowTitle(jb_tr("Why.Title"));
+	auto *col = new QVBoxLayout(dlg);
+	col->setContentsMargins(12, 12, 12, 12);
+	col->setSpacing(10);
+	auto *text = new QLabel(jb_tr("Why.Text"));
+	text->setWordWrap(true);
+	text->setTextFormat(Qt::PlainText);
+	col->addWidget(text);
+	auto *buttons = new QHBoxLayout;
+	auto *help = new QLabel(
+		QString("<a href=\"%1\">%2</a>").arg(QString::fromUtf8(kGuideUrl), jb_tr("Why.Help").toHtmlEscaped()));
+	help->setTextFormat(Qt::RichText);
+	help->setOpenExternalLinks(true);
+	auto *ok = new QPushButton(jb_tr("Why.Ok"));
+	ok->setDefault(true);
+	buttons->addWidget(help, 1);
+	buttons->addWidget(ok);
+	col->addLayout(buttons);
+	QObject::connect(ok, &QPushButton::clicked, dlg, &QDialog::accept);
+	dlg->setFixedWidth(300);
+	dlg->open();
+}
+
 } // namespace
 
 MonitorDock::MonitorDock(Controller &controller, Router &router)
@@ -121,36 +109,18 @@ MonitorDock::MonitorDock(Controller &controller, Router &router)
 	  controller_(&controller),
 	  router_(&router)
 {
+	heard_only_ = config_load().heard_only;
+
 	auto *outer = new QVBoxLayout(this);
-	outer->setContentsMargins(4, 4, 4, 4);
-	outer->setSpacing(4);
+	outer->setContentsMargins(0, 0, 0, 0);
+	outer->setSpacing(0);
 
-	auto *head = new QHBoxLayout;
-	device_ = new QLabel;
-	device_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-	device_->setToolTip(jb_tr("Header.DeviceTip"));
-	// Left of the fixed buttons, so they never move when it comes and goes.
-	recheck_ = jb_tool_button(QString::fromUtf8("✓"), jb_tr("Header.RecheckTip"), true);
-	recheck_->setVisible(false);
-	auto *resync = jb_tool_button(QString::fromUtf8("⟳"), jb_tr("Header.ResyncTip"));
-	auto *guide = jb_tool_button("?", jb_tr("Header.GuideTip"));
-	head->addWidget(device_, 1);
-	head->addWidget(recheck_);
-	head->addWidget(resync);
-	head->addWidget(guide);
-	outer->addLayout(head);
-	connect(resync, &QToolButton::clicked, this, [this] {
-		if (controller_)
-			controller_->resync();
-	});
-	connect(guide, &QToolButton::clicked, this, [] { open_guide(); });
-	connect(recheck_, &QToolButton::clicked, this, [this](bool on) {
-		if (router_)
-			router_->recheck(on);
-	});
-
-	build_routing();
-	outer->addWidget(routing_);
+	band_ = new StatusBand;
+	band_->on_act = [this](BandAct a) {
+		on_band(a);
+	};
+	outer->addWidget(band_);
+	build_menu();
 
 	auto *scroll = new QScrollArea;
 	scroll->setWidgetResizable(true);
@@ -159,51 +129,44 @@ MonitorDock::MonitorDock(Controller &controller, Router &router)
 	auto *content = new QWidget;
 	auto *col = new QVBoxLayout(content);
 	col->setContentsMargins(0, 0, 0, 0);
-	col->setSpacing(4);
+	col->setSpacing(0);
 	scroll->setWidget(content);
 	outer->addWidget(scroll, 1);
 
 	empty_ = new QLabel(jb_tr("Empty"));
 	empty_->setEnabled(false);
 	empty_->setAlignment(Qt::AlignCenter);
+	empty_->setFixedHeight(36);
 	col->addWidget(empty_);
 
 	auto *rows = new QWidget;
 	rows_layout_ = new QVBoxLayout(rows);
 	rows_layout_->setContentsMargins(0, 0, 0, 0);
-	rows_layout_->setSpacing(2);
+	rows_layout_->setSpacing(0);
 	col->addWidget(rows);
+
+	needs_head_ = new NeedsHead;
+	needs_head_->setFixedHeight(24);
+	auto *head = new QHBoxLayout(needs_head_);
+	head->setContentsMargins(8, 0, 8, 1);
+	needs_label_ = new ElidedLabel;
+	QFont small = needs_label_->font();
+	small.setPointSizeF(small.pointSizeF() * 11.0 / 12.0);
+	needs_label_->setFont(small);
+	head->addWidget(needs_label_);
+	needs_head_->setVisible(false);
+	col->addWidget(needs_head_);
+	auto *needs = new QWidget;
+	needs_layout_ = new QVBoxLayout(needs);
+	needs_layout_->setContentsMargins(0, 0, 0, 0);
+	needs_layout_->setSpacing(0);
+	col->addWidget(needs);
 	col->addStretch(1);
 
-	needs_box_ = new QWidget;
-	auto *needs_col = new QVBoxLayout(needs_box_);
-	needs_col->setContentsMargins(0, 0, 0, 0);
-	needs_col->setSpacing(2);
-	auto *line = new QFrame;
-	line->setFrameShape(QFrame::HLine);
-	line->setFrameShadow(QFrame::Sunken);
-	needs_col->addWidget(line);
-	auto *summary = new ClickLabel;
-	summary->setWordWrap(true);
-	summary->setTextFormat(Qt::PlainText);
-	summary->setCursor(Qt::PointingHandCursor);
-	summary->on_click = [this] {
-		set_expanded(!needs_expanded_);
-	};
-	needs_summary_ = summary;
-	needs_col->addWidget(needs_summary_);
-	needs_list_ = new QWidget;
-	needs_layout_ = new QVBoxLayout(needs_list_);
-	needs_layout_->setContentsMargins(12, 0, 0, 0);
-	needs_layout_->setSpacing(0);
-	auto *needs_hint = new QLabel(jb_tr("Needs.Hint"));
-	needs_hint->setWordWrap(true);
-	needs_hint->setEnabled(false);
-	needs_layout_->addWidget(needs_hint);
-	needs_list_->setVisible(false);
-	needs_col->addWidget(needs_list_);
-	needs_box_->setVisible(false);
-	col->addWidget(needs_box_);
+	meters_ = new QTimer(this);
+	meters_->setInterval(kMeterMs);
+	connect(meters_, &QTimer::timeout, this, [this] { update_meters(); });
+	meters_->start();
 
 	render();
 }
@@ -219,50 +182,85 @@ void MonitorDock::detach()
 {
 	controller_ = nullptr;
 	router_ = nullptr;
+	meters_->stop();
 }
 
-// One frame under the header, above the rows: its place never moves, and its height changes with its state only.
-void MonitorDock::build_routing()
+// "⋯": what the band has no room for. Check again and Undo are one menu away, never one misclick away.
+void MonitorDock::build_menu()
 {
-	routing_ = new QFrame;
-	routing_->setObjectName("jbRouting");
-	auto *col = new QVBoxLayout(routing_);
-	col->setContentsMargins(6, 4, 6, 4);
-	col->setSpacing(2);
-	routing_text_ = new QLabel;
-	routing_text_->setWordWrap(true);
-	routing_text_->setTextFormat(Qt::PlainText);
-	col->addWidget(routing_text_);
+	auto *menu = new QMenu(band_->more());
+	menu->setToolTipsVisible(true);
+	menu_recheck_ = menu->addAction(jb_tr("Menu.Recheck"));
+	menu_undo_ = menu->addAction(jb_tr("Menu.Undo"));
+	menu->addSeparator();
+	QAction *resync = menu->addAction(jb_tr("Menu.Resync"));
+	resync->setToolTip(jb_tr("Menu.ResyncTip"));
+	menu_heard_ = menu->addAction(jb_tr("Menu.HeardOnly"));
+	menu_heard_->setCheckable(true);
+	menu_heard_->setChecked(heard_only_);
+	menu->addSeparator();
+	QAction *help = menu->addAction(jb_tr("Menu.Help"));
+	// Under "⋯", its right edge on the button's: it opens over the dock, never past its edge.
+	connect(band_->more(), &QToolButton::clicked, this, [this, menu] {
+		QToolButton *b = band_->more();
+		menu->popup(b->mapToGlobal(QPoint(b->width() - menu->sizeHint().width(), b->height())));
+	});
 
-	auto *buttons = new QHBoxLayout;
-	buttons->addStretch(1);
-	auto button = [this, buttons](const char *key, std::function<void(Router &)> press) {
-		auto *b = new QPushButton(jb_tr(key));
-		b->setAutoDefault(true); // Enter presses it, as Space does
-		buttons->addWidget(b);
-		connect(b, &QPushButton::clicked, this, [this, press] {
-			if (router_)
-				press(*router_);
-		});
-		return b;
-	};
-	// R56: a test sound plays only from these clicks, under the warning line that is on screen before them
-	check_ = button("Routing.Check", [](Router &r) { r.check(); });
-	enable_ = button("Routing.Enable", [](Router &r) { r.route(); });
-	play_ = button("Routing.Play", [](Router &r) { r.play(); });
-	yes_ = button("Routing.Yes", [](Router &r) { r.answer(true); });
-	no_ = button("Routing.No", [](Router &r) { r.answer(false); });
-	undo_ = button("Routing.Undo", [](Router &r) { r.undo(); });
-	more_ = button("Routing.More", [](Router &) { open_guide(kManualFixAnchor); });
-	howto_ = button("Routing.HowTo", [](Router &) { open_guide(kManualFixAnchor); });
-	col->addLayout(buttons);
+	connect(menu_recheck_, &QAction::triggered, this, [this] {
+		if (router_)
+			router_->recheck(
+				true); // R56: the band then offers "Check" under its warning; nothing plays yet
+	});
+	connect(menu_undo_, &QAction::triggered, this, [this] { on_band(BandAct::Undo); });
+	connect(resync, &QAction::triggered, this, [this] {
+		if (controller_)
+			controller_->resync();
+	});
+	connect(menu_heard_, &QAction::toggled, this, [this](bool on) {
+		heard_only_ = on;
+		ModuleConfig cfg = config_load();
+		cfg.heard_only = on;
+		config_save(cfg);
+		render();
+	});
+	connect(help, &QAction::triggered, this, [] { open_guide(); });
+}
 
-	routing_warn_ = new QLabel;
-	routing_warn_->setWordWrap(true);
-	routing_warn_->setTextFormat(Qt::PlainText);
-	routing_warn_->setEnabled(false);
-	routing_warn_->setAlignment(Qt::AlignRight);
-	col->addWidget(routing_warn_);
+void MonitorDock::on_band(BandAct a)
+{
+	if (!router_)
+		return;
+	Router &r = *router_;
+	switch (a) {
+	case BandAct::CheckSetup: // "Enable" starts with a check and moves monitoring only when it finds a leak
+	case BandAct::Fix:
+		r.route();
+		break;
+	case BandAct::Check:
+		r.check();
+		break;
+	case BandAct::Why:
+		show_why(this);
+		break;
+	case BandAct::WhatToDo:
+		open_guide(kManualFixAnchor);
+		break;
+	case BandAct::Undo:
+		r.undo();
+		break;
+	case BandAct::Play:
+		r.play();
+		break;
+	case BandAct::Yes:
+	case BandAct::No:
+		r.answer(a == BandAct::Yes);
+		break;
+	case BandAct::CancelRecheck:
+		r.recheck(false);
+		break;
+	case BandAct::None:
+		break;
+	}
 }
 
 void MonitorDock::request_render()
@@ -278,10 +276,15 @@ void MonitorDock::request_render()
 		Qt::QueuedConnection);
 }
 
-void MonitorDock::set_expanded(bool on)
+void MonitorDock::resizeEvent(QResizeEvent *e)
 {
-	needs_expanded_ = on;
-	needs_list_->setVisible(on);
+	QWidget::resizeEvent(e);
+	const bool narrow = width() < kNarrowBelow;
+	if (narrow == narrow_)
+		return;
+	narrow_ = narrow;
+	for (auto &kv : rows_)
+		kv.second->set_narrow(narrow);
 	render();
 }
 
@@ -291,124 +294,14 @@ void MonitorDock::render()
 		return;
 	const std::shared_ptr<const Snapshot> snap = controller_->snapshot();
 	const QString dev = !snap->device_name.empty() ? QString::fromStdString(snap->device_name)
-			    : !snap->device_id.empty() ? QString::fromStdString(snap->device_id)
-						       : jb_tr("Header.DeviceUnknown");
-	device_->setText(jb_tr("Header.Device").arg(dev));
-
-	needs_count_ = static_cast<int>(std::count_if(snap->rows.begin(), snap->rows.end(), [](const RowView &r) {
-		return r.row == jbm::RowState::NeedsSetup;
-	}));
-	needs_warning_ = snap->unrouted_unheard;
-	render_routing(*snap);
+						       : QString::fromStdString(snap->device_id);
+	const RoutingView &v = snap->routing;
+	band_->show_view(v, dev, narrow_);
+	menu_recheck_->setEnabled(v.line == jbm::RoutingLine::Clean || v.line == jbm::RoutingLine::Routed);
+	menu_undo_->setVisible(v.routed);
 	render_rows(*snap);
 	render_needs(*snap);
-	empty_->setVisible(rows_.empty() && needs_rows_.empty());
-}
-
-void MonitorDock::render_routing(const Snapshot &snap)
-{
-	using L = jbm::RoutingLine;
-	const RoutingView &v = snap.routing;
-	QString text;
-	switch (v.line) {
-	case L::Unchecked:
-		text = jb_tr("Routing.Unchecked");
-		break;
-	case L::Hint:
-		text = jb_tr("Routing.Hint");
-		break;
-	case L::Checking:
-		text = jb_tr("Routing.Checking");
-		break;
-	case L::Blocked:
-		break; // the stop text below is the whole line
-	case L::Clean:
-		break; // nothing to say: the line is hidden
-	case L::Recheck:
-		text = jb_tr("Routing.Recheck");
-		break;
-	case L::LeakFix:
-		text = jb_tr("Routing.LeakFix");
-		break;
-	case L::LeakOnly:
-		text = jb_tr("Routing.LeakOnly");
-		break;
-	case L::Asking:
-		text = jb_tr(v.ask_answer ? "Routing.AskAnswer" : "Routing.AskPlay");
-		break;
-	case L::Routed:
-		text = jb_tr("Routing.Routed").arg(QString::fromStdString(v.route_device));
-		if (v.stock_note)
-			text += " " + jb_tr("Routing.StockNote");
-		break;
-	case L::Missing:
-		text = jb_tr("Routing.Missing").arg(QString::fromStdString(v.route_device));
-		break;
-	case L::Noisy:
-		text = jb_tr("Routing.Noisy").arg(QString::fromStdString(v.noisy_input));
-		break;
-	}
-
-	const char *stop = nullptr; // R57: what to stop before a test sound may play
-	switch (v.blocked_by) {
-	case jbm::OutputKind::Stream:
-		stop = "Routing.Blocked.Stream";
-		break;
-	case jbm::OutputKind::Recording:
-		stop = "Routing.Blocked.Recording";
-		break;
-	case jbm::OutputKind::ReplayBuffer:
-		stop = "Routing.Blocked.ReplayBuffer";
-		break;
-	case jbm::OutputKind::Other:
-		stop = "Routing.Blocked.Output";
-		break;
-	case jbm::OutputKind::None:
-		break;
-	}
-	if (v.line == L::Blocked)
-		text = stop ? jb_tr(stop) : QString();
-
-	const bool leak = v.line == L::LeakFix || v.line == L::LeakOnly;
-	const bool asking = v.line == L::Asking;
-	const bool check = v.line == L::Unchecked || v.line == L::Hint || v.line == L::Noisy || v.line == L::LeakOnly ||
-			   v.line == L::Recheck;
-	const bool enable = v.line == L::LeakFix;
-	const bool play = asking && !v.ask_answer;
-	check_->setVisible(check);
-	enable_->setVisible(enable);
-	more_->setVisible(enable);
-	howto_->setVisible(v.line == L::LeakOnly);
-	play_->setVisible(play);
-	yes_->setVisible(asking && v.ask_answer);
-	no_->setVisible(asking && v.ask_answer);
-	undo_->setVisible(v.line == L::Routed || v.line == L::Missing); // R64: also while live
-	recheck_->setVisible(v.line == L::Clean || v.line == L::Recheck);
-	recheck_->setChecked(v.line == L::Recheck);
-	// Nothing that plays a sound while an output carries audio; the line under the buttons says what to stop.
-	const bool live = stop != nullptr;
-	check_->setEnabled(!live);
-	enable_->setEnabled(!live);
-	play_->setEnabled(!live);
-
-	QString warn;
-	if (live && (check || enable || play))
-		warn = jb_tr(stop);
-	else if (enable)
-		warn = jb_tr("Routing.WarnEnable");
-	else if (check)
-		warn = jb_tr("Routing.Warn");
-	routing_warn_->setText(warn);
-	routing_warn_->setVisible(!warn.isEmpty());
-
-	routing_text_->setText(text);
-	routing_->setAccessibleName(text);
-	routing_->setVisible(!text.isEmpty());
-	// The one place with colours of our own: a warning. Translucent, so it reads on any theme.
-	routing_->setStyleSheet(leak || v.line == L::Missing
-					? "#jbRouting { border: 1px solid #d9822b; border-radius: 3px; "
-					  "background: rgba(217, 130, 43, 45); }"
-					: "");
+	empty_->setVisible(rows_.empty());
 }
 
 void MonitorDock::render_rows(const Snapshot &snap)
@@ -431,18 +324,22 @@ void MonitorDock::render_rows(const Snapshot &snap)
 		it = row_order_.erase(it);
 	}
 
+	const bool leak = snap.routing.line == jbm::RoutingLine::LeakFix ||
+			  snap.routing.line == jbm::RoutingLine::LeakOnly;
 	for (const RowView &v : snap.rows) {
 		if (!wanted.count(v.uuid))
 			continue;
 		auto found = rows_.find(v.uuid);
 		if (found == rows_.end()) {
 			auto *w = new SourceRow(*controller_, v.uuid, [this] { request_render(); });
+			w->set_narrow(narrow_);
 			const int at = sorted_index(row_order_, rows_, QString::fromStdString(v.name));
 			rows_layout_->insertWidget(at, w);
 			row_order_.insert(row_order_.begin() + at, v.uuid);
 			found = rows_.emplace(v.uuid, w).first;
 		}
-		found->second->apply(v);
+		found->second->apply(v, leak);
+		found->second->setVisible(!heard_only_ || found->second->heard());
 	}
 }
 
@@ -474,21 +371,35 @@ void MonitorDock::render_needs(const Snapshot &snap)
 		if (found == needs_rows_.end()) {
 			auto *w = new NeedsRow(v.uuid, name);
 			const int at = sorted_index(needs_order_, needs_rows_, name);
-			needs_layout_->insertWidget(at + 1, w); // index 0 is the hint
+			needs_layout_->insertWidget(at, w);
 			needs_order_.insert(needs_order_.begin() + at, v.uuid);
 			found = needs_rows_.emplace(v.uuid, w).first;
 		}
 		found->second->set_name(name);
 	}
 
-	needs_box_->setVisible(needs_count_ > 0);
-	const QString count = count_text("Needs.Count", needs_count_);
-	const QString arrow = QString::fromUtf8(needs_expanded_ ? "▾ " : "▸ ");
-	const QString summary = arrow + jb_tr(needs_warning_ ? "Needs.Warning" : "Needs.Summary").arg(count);
-	needs_summary_->setText(summary);
-	needs_summary_->setAccessibleName(summary);
-	// The one warning of this block; colour only, so it reads on either theme.
-	needs_summary_->setStyleSheet(needs_warning_ ? "color: #e0a030;" : "");
+	// R52, R53: always at the end of the list; amber when they may have sound that no capture brings to the stream
+	const int n = static_cast<int>(needs_rows_.size());
+	needs_head_->setVisible(n > 0);
+	const QString head = jb_tr("Needs.Head").arg(n);
+	needs_label_->setText(head);
+	needs_label_->color = snap.unrouted_unheard ? jb_amber() : jb_quiet(this);
+	needs_label_->update();
+	const QString tip = jb_tr(snap.unrouted_unheard ? "Needs.Warning" : "Needs.Hint");
+	needs_head_->setToolTip(tip);
+	needs_head_->setAccessibleName(head + ". " + tip);
+}
+
+// The meters: one timer for the dock, and only the rows on screen read their source's peak.
+void MonitorDock::update_meters()
+{
+	if (!controller_ || !isVisible())
+		return;
+	for (auto &kv : rows_) {
+		SourceRow *row = kv.second;
+		if (row->isVisible() && !row->visibleRegion().isEmpty())
+			row->set_peak(controller_->take_peak(kv.first));
+	}
 }
 
 namespace {

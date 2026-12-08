@@ -55,7 +55,7 @@ def test_resync_restores_level(bench):
 
 def test_short_break_adds_no_buffering(bench):
     """R47: a short break in what the twin is given leaves the stream untouched: OBS adds no audio buffering. On
-    Windows the refresh button makes such a break while the device reopens; here mute for me off and on makes it.
+    Windows "Restart sound" makes such a break while the device reopens; here mute for me off and on makes it.
     OBS 33 queues the twin's audio for the mix. When the queue had run dry over a break of about three audio ticks, a
     chunk stamped at its arrival was moved back to where the previous one ended, behind the mix, and OBS buffered every
     source from then on. The source plays packets of one tick, so a break of 56-64 ms skips three of them, and a long

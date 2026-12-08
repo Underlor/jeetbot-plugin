@@ -115,7 +115,10 @@ signals itself, in `asan.*`.
   `lib/obsbench.py` reads the profile (`profile_ini`, `profile_ini_section`), switches it (`Bench.set_profile`) and
   measures how much of the test sound a recording carries (`record_marker_energy`).
 - `test_routing_line.py`: the dock's routing line as `monitor_get_state` reports it (`routing`, `blocked_by`,
-  `can_route`, `ask`, `route_device`, `noisy_input`, `stock_note`), the measured leak set and the header's "Check again"
+  `can_route`, `ask`, `ask_playing`, `routed`, `route_device`, `noisy_input`, `stock_note`), the measured leak set and "Check again" of the "⋯" menu
   on a clean setup (`monitor_recheck`) (R14, R56, R57, R60, R61).
+- `test_dock_screenshot.py`: the dock as PNGs for a person to compare with the design (no pixel assert): the status
+  band in each routing state, clicked with the mouse where a click starts the state, and the list at 340x280, 340x600
+  and 240x400, in Russian and English. `test_dock_input.py`: the sliders under the wheel and the keys.
 - `test_router.py`: "Enable" and "Undo" (R62-R68) on the same mixer: the move, the ask step, the profile's `[Audio]` keys
   and `[Jeetbot]` record, restart, user and profile switches, a lost device, stock sources after the move.
