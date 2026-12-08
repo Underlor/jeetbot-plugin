@@ -40,7 +40,9 @@ public:
 
 	// device: the monitoring device, for the line of a working setup. A headline or a hint that does not fit the
 	// band's width gives way to its short form; the full one is in the tooltip. So do the buttons that have a short
-	// form ("Check" for "Check and set up", "?" for "Why?"), when their full labels would cut the short sound hint.
+	// form ("Check" for "Check and set up", "?" for "Why?"), when their full labels would cut the short sound hint;
+	// "Why?" of a leak is "?" at any width while an output is live, so the live hint after it has the room (and its
+	// short form, "after the stream", where even that is not enough).
 	void show_view(const RoutingView &, const QString &device);
 	QToolButton *more() const { return more_; }
 
@@ -59,7 +61,8 @@ private:
 	QToolButton *more_;
 	QPushButton *buttons_[3];
 	BandAct acts_[3] = {BandAct::None, BandAct::None, BandAct::None};
-	QString full_[3], short_[3]; // the labels of the buttons; short_ empty where there is none
+	// The label of each button where there is room (the short one for a "short_always" slot), and its short form.
+	QString full_[3], short_[3];
 	ElidedLabel *hint_;
 	QWidget *row_;
 	BandInfo *info_;
@@ -73,6 +76,7 @@ private:
 	// What the second row showed before a check began: the check keeps it, disabled.
 	struct Kept {
 		QString label[3], label_short[3];
+		bool short_always[3] = {false, false, false};
 		int width[3] = {0, 0, 0};
 		QString hint, hint_short, hint_tail, hint_tip;
 		bool any = false;

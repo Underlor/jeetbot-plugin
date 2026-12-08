@@ -174,7 +174,8 @@ def routing_shot(bench, line, lang, name=None, w=340, h=280):
 def test_dock_band_screenshot(bench, lang):
     """The band in its states on the emulated mixer: not checked (R56), live and not checked (R57), the check that
     "Check and set up" starts by a click on the band, moved (R62) with the "⋯" menu open, device gone (R66), the leak
-    that "Fix" fixes (R61), also while recording, a clean setup, "Check again" (R56) and the hint (R60)."""
+    that "Fix" fixes (R61), also while recording (at 340 and 235 px), a clean setup, "Check again" (R56) and the hint
+    (R60)."""
     restart_in(bench, lang)
     with mixer_setup(bench) as m:
         monitor_on(bench, "Virt", "virt")
@@ -207,7 +208,8 @@ def test_dock_band_screenshot(bench, lang):
         routing_shot(bench, "leak_fix", lang)
         bench.ws.start_record()
         wait_until(lambda: bench.state()["blocked_by"] == "recording", what="recording")
-        routing_shot(bench, "leak_fix", lang, "leak_fix-live")
+        routing_shot(bench, "leak_fix", lang, "leak_fix-live")  # "Why?" is "?" while live: room for the hint
+        routing_shot(bench, "leak_fix", lang, "leak_fix-live-narrow", 235, 400)
         os.remove(bench.stop_record())
         bench.ws.set_input_mute("streammic", True)  # the leak is no longer live: back on a device "Enable" measured
         routing_shot(bench, "clean", lang)

@@ -264,6 +264,7 @@ struct Slot {
 	bool enabled = true;
 	bool primary = false;
 	int width = 0;
+	bool short_always = false; // the short label at any width (the full one stays in the tooltip)
 };
 
 struct Spec {
@@ -361,10 +362,13 @@ Spec spec_of(const RoutingView &v, const QString &device)
 		set_head(s, "Band.Leak");
 		s.btn[0] = {BandAct::Fix, "Band.Fix", !live, true};
 		s.btn[1] = {BandAct::Why, "Band.Why"};
-		if (live)
+		s.btn[1].short_always = live; // "?": the live hint needs the room
+		if (live) {
 			s.hint = live_tr(v.blocked_by, ".Fix");
-		else
+			s.hint_short = live_tr(v.blocked_by, ".Fix.Short");
+		} else {
 			set_hint(s, "Band.Sound8");
+		}
 		break;
 	case L::LeakOnly:
 		s.icon = IconKind::Warn;
@@ -510,28 +514,31 @@ void StatusBand::show_view(const RoutingView &v, const QString &device)
 		QPushButton *b = buttons_[i];
 		QString label, label_short;
 		int width = 0;
-		bool enabled = false, primary = false;
+		bool enabled = false, primary = false, short_always = false;
 		if (s.keep) { // the buttons of the state the check started from, all disabled
 			acts_[i] = BandAct::None;
 			const bool first = !kept_.any && i == 0;
 			label = kept_.any ? kept_.label[i] : (first ? jb_tr("Band.CheckSetup") : QString());
 			label_short = kept_.any ? kept_.label_short[i]
 						: (first ? short_label("Band.CheckSetup") : QString());
+			short_always = kept_.short_always[i];
 			width = kept_.width[i];
 		} else {
 			acts_[i] = s.btn[i].act;
 			label = s.btn[i].key ? jb_tr(s.btn[i].key) : QString();
 			label_short = short_label(s.btn[i].key);
+			short_always = s.btn[i].short_always;
 			width = s.btn[i].width;
 			enabled = s.btn[i].enabled;
 			primary = s.btn[i].primary;
 			kept_.label[i] = label;
 			kept_.label_short[i] = label_short;
+			kept_.short_always[i] = short_always;
 			kept_.width[i] = width;
 		}
-		full_[i] = label;
+		full_[i] = short_always && !label_short.isEmpty() ? label_short : label;
 		short_[i] = label_short;
-		b->setText(label);
+		b->setText(full_[i]);
 		b->setToolTip(label_short.isEmpty() ? QString() : label);
 		b->setAccessibleName(label);
 		b->setVisible(!label.isEmpty());
@@ -610,7 +617,7 @@ void StatusBand::resizeEvent(QResizeEvent *e)
 }
 
 // The buttons with a short form take it only where their full labels would cut the short form of the sound hint after
-// them ("тихо, 8 с"). A hint with no short form (the live ones) leaves the buttons as they are.
+// them ("тихо, 8 с"). A hint with no short form ("check after the stream") leaves the buttons as they are.
 void StatusBand::fit_buttons()
 {
 	bool any_short = false;
