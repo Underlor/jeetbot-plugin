@@ -274,6 +274,7 @@ std::string Router::check()
 	if (!why.empty())
 		return why;
 	recheck_ = false;
+	undo_failed_ = false;
 	set_step(Step::Checking);
 	if (!test_.start({"button", {}}, [this](const CheckOutcome &o) {
 		    store(o);
@@ -349,6 +350,7 @@ std::string Router::route()
 	if (!why.empty())
 		return why;
 	recheck_ = false;
+	undo_failed_ = false;
 
 	const Monitoring mon = monitoring();
 	const std::string def = mon.id == "default" ? default_render_device_id() : "";
@@ -692,6 +694,7 @@ void Router::take_stored_baseline()
 void Router::recheck(bool on)
 {
 	recheck_ = on;
+	undo_failed_ = false;
 	controller_.refresh();
 }
 
@@ -761,8 +764,11 @@ RoutingView Router::view(const RoutingInputs &in)
 	h.output_active = f.output_active;
 	f.hint = jbm::hint_needed(h);
 	f.recheck = recheck_;
+	f.undo_failed = undo_failed_;
 
 	v.line = jbm::routing_line(f);
+	if (v.line != jbm::RoutingLine::UndoFailed) // R64: a notice, gone with the next line
+		undo_failed_ = false;
 	if (v.line == jbm::RoutingLine::Unchecked)
 		untested_line(w.mon(), inputs, v);
 	if (v.line != jbm::RoutingLine::Recheck && v.line != jbm::RoutingLine::Clean)
@@ -777,6 +783,8 @@ RoutingView Router::view(const RoutingInputs &in)
 	}
 	if (f.routed) // also under a line that asks for a check: the band keeps "Heard in" in its tooltip
 		v.route_device = mon.name.empty() ? mon.id : mon.name;
+	if (v.line == jbm::RoutingLine::UndoFailed)
+		v.undo_device = undo_failed_device_;
 	return v;
 }
 
@@ -785,7 +793,7 @@ std::string Router::undo()
 {
 	if (step_ != Step::Idle || test_.running())
 		return "running";
-	read_record();
+	read_record(); // also ends a notice of the last "Undo"
 	const Monitoring mon = monitoring();
 	const std::vector<jbm::ConfigOp> ops = jbm::plan_undo(record_, mon.id);
 	config_t *profile = obs_frontend_get_profile_config();
@@ -796,7 +804,10 @@ std::string Router::undo()
 	if (!obs_set_audio_monitoring_device(record_.from_name.c_str(), record_.from_id.c_str())) {
 		jb_log(LOG_WARNING, "route: undo: libobs did not take \"%s\" id=%s; the profile and record stay",
 		       record_.from_name.c_str(), record_.from_id.c_str());
+		undo_failed_ = true;
+		undo_failed_device_ = record_.from_name.empty() ? record_.from_id : record_.from_name;
 		controller_.release_taps();
+		controller_.refresh(); // the line that says so
 		return "failed";
 	}
 	apply_ops(profile, ops);
@@ -815,6 +826,7 @@ void Router::read_record()
 	const jbm::RouteRecord r = record_in(obs_frontend_get_profile_config());
 	record_ = r;
 	missing_ = false;
+	undo_failed_ = false;
 	if (!r.to_id.empty()) {
 		const Monitoring mon = monitoring();
 		jb_log(LOG_INFO, "route: record to=%s current=%s valid=%d", r.to_id.c_str(), mon.id.c_str(),
@@ -825,20 +837,27 @@ void Router::read_record()
 }
 
 // R67: monitoring is not where "Enable" put it and no move of ours runs: the streamer moved it, and the record goes
-// for good, so that monitoring brought back there later does not offer to undo a move of long ago.
+// for good, so that monitoring brought back there later does not offer to undo a move of long ago. So does a record
+// that does not name the device it came from: "Undo" could not go back there. The record is the active profile's,
+// read now: the one kept may be of the profile before a switch.
 void Router::drop_stale_record()
 {
-	if (step_ != Step::Idle || record_.to_id.empty())
-		return;
-	const Monitoring mon = monitoring();
-	const std::vector<jbm::ConfigOp> ops = jbm::plan_record_drop(record_, mon.id);
 	config_t *profile = obs_frontend_get_profile_config();
-	if (ops.empty() || !profile)
+	if (step_ != Step::Idle || !profile)
+		return;
+	const jbm::RouteRecord r = record_in(profile);
+	const Monitoring mon = monitoring();
+	const std::vector<jbm::ConfigOp> ops = jbm::plan_record_drop(r, mon.id);
+	if (ops.empty())
 		return;
 	apply_ops(profile, ops);
 	const bool saved = save(profile);
-	jb_log(LOG_INFO, "route: monitoring is on id=%s, not on id=%s: record removed saved=%d", mon.id.c_str(),
-	       record_.to_id.c_str(), saved ? 1 : 0);
+	if (r.from_name.empty() || r.from_id.empty())
+		jb_log(LOG_INFO, "route: the record to id=%s names no device it came from: removed saved=%d",
+		       r.to_id.c_str(), saved ? 1 : 0);
+	else
+		jb_log(LOG_INFO, "route: monitoring is on id=%s, not on id=%s: record removed saved=%d", mon.id.c_str(),
+		       r.to_id.c_str(), saved ? 1 : 0);
 	record_ = {};
 }
 

@@ -268,6 +268,22 @@ def test_route_undo_exact(bench, keys):
         assert undo(bench) == {"ok": False, "error": "no_record"}
 
 
+def test_route_record_without_origin_dropped(bench):
+    """R64, R67: a record that does not name the device it came from could never be undone: it is removed, the line
+    is no longer the moved one, monitoring and [Audio] stay, and "Undo" has nothing to do."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        assert route(bench) == "routed"
+        audio = profile_ini_section("Audio")
+        bench.ws.set_profile_parameter("Jeetbot", "RoutedFromName", None)
+        wait_until(lambda: not bench.state()["routed"], what="the record dropped")
+        assert log_lines(r"route: the record to id=hw names no device it came from: removed saved=1")
+        assert "RoutedToId" not in ini_items(profile_ini_section("Jeetbot"))
+        assert device(bench) == "hw" and profile_ini_section("Audio") == audio
+        assert undo(bench) == {"ok": False, "error": "no_record"}
+        assert bench.state()["routing"] != "undo_failed"
+
+
 def test_undo_back_to_measured_device_no_hint(bench):
     """R60, R64: "Enable" measured both devices, so its end and "Undo" take the stored results of the device they
     leave monitoring on as the last check: no hint after the move back (the leak is muted, nothing else to say). An

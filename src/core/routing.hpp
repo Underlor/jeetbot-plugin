@@ -116,7 +116,8 @@ enum class RoutingLine {
 	Asking,
 	Routed,
 	Missing,
-	Noisy
+	Noisy,
+	UndoFailed
 };
 struct LineFacts {
 	bool running = false;   // a check or "Enable" runs
@@ -126,12 +127,14 @@ struct LineFacts {
 	bool leak_live = false; // a live member of the leak set (R61)
 	bool can_route = false; // there is a device "Enable" could move monitoring to
 	bool output_active = false;
-	bool hint = false;     // hint_needed
-	bool noisy = false;    // an input's result is noisy (R59)
-	bool untested = false; // an input has no result for the monitoring device
-	bool recheck = false;  // the user asked to check a clean or moved setup again: "Check" under its warning
+	bool hint = false;        // hint_needed
+	bool noisy = false;       // an input's result is noisy (R59)
+	bool untested = false;    // an input has no result for the monitoring device
+	bool recheck = false;     // the user asked to check a clean or moved setup again: "Check" under its warning
+	bool undo_failed = false; // OBS did not take the device of the last "Undo": a notice in place of the moved line
 };
 // A moved setup shows the lines that ask for a check, like any other; "Heard in" names the device it was moved to.
+// "Undo" that OBS refused says so where the moved line would be; the caller ends the notice with that line (R64).
 RoutingLine routing_line(const LineFacts &f);
 const char *routing_line_name(RoutingLine l);
 
@@ -207,12 +210,14 @@ std::vector<ConfigOp> plan_route_write(const AudioSnapshot &before, const Endpoi
 // What a route write records as its origin: while a record counts (a second "Enable" from a moved setup), the device
 // the first one started from, so that "Undo" still goes back there; otherwise the device monitoring is on now.
 AudioSnapshot route_origin(const AudioSnapshot &now, const RouteRecord &record, std::string_view current_id);
-// The record counts only while monitoring is still where "Enable" put it.
+// The record counts only while monitoring is still where "Enable" put it, and only when it names the device it came
+// from: "Undo" goes back there.
 bool record_valid(std::string_view current_id, const RouteRecord &record);
 // Nothing when the record does not count.
 std::vector<ConfigOp> plan_undo(const RouteRecord &record, std::string_view current_id);
 // R67: monitoring is not where "Enable" put it, so the streamer moved it: the record goes, so that it never counts
-// again should monitoring come back to that device. Nothing when there is no record or it counts.
+// again should monitoring come back to that device. So does a record without the device it came from. Nothing when
+// there is no record or it counts.
 std::vector<ConfigOp> plan_record_drop(const RouteRecord &record, std::string_view current_id);
 
 } // namespace jbm

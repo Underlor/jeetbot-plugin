@@ -126,7 +126,8 @@ bool operator==(const RoutingView &a, const RoutingView &b)
 	       a.ask_answer == b.ask_answer && a.ask_playing == b.ask_playing &&
 	       a.ask_deadline_ns == b.ask_deadline_ns && a.ask_device == b.ask_device &&
 	       a.route_device == b.route_device && a.noisy_input == b.noisy_input && a.stock_note == b.stock_note &&
-	       a.untested_input == b.untested_input && a.untested_filter == b.untested_filter;
+	       a.undo_device == b.undo_device && a.untested_input == b.untested_input &&
+	       a.untested_filter == b.untested_filter;
 }
 
 struct Controller::Gathered {

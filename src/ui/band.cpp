@@ -433,9 +433,19 @@ Spec spec_of(const RoutingView &v, const QString &device)
 		s.head = s.head.arg(QString::fromStdString(v.route_device));
 		s.btn[0] = {BandAct::Undo, "Band.Undo"}; // R64: also while live
 		break;
+	case L::UndoFailed: { // R64: OBS did not take the device; nothing changed, "Undo" can be pressed again
+		const QString dev = QString::fromStdString(v.undo_device);
+		s.icon = IconKind::Warn;
+		s.amber = true;
+		set_head(s, "Band.UndoFailed");
+		s.head = s.head.arg(dev);
+		s.head_tip = jb_tr("Band.UndoFailed.Tip").arg(dev);
+		s.btn[0] = {BandAct::Undo, "Band.Undo"};
+		break;
+	}
 	}
 	// a moved setup under a line that asks for a check still says where monitoring was moved to
-	if (!v.route_device.empty() && s.info.isEmpty() && v.line != L::Missing)
+	if (!v.route_device.empty() && s.info.isEmpty() && v.line != L::Missing && v.line != L::UndoFailed)
 		s.head_tip = (s.head_tip.isEmpty() ? s.head : s.head_tip) + "\n" + jb_tr("Band.HeardIn") +
 			     QString::fromStdString(v.route_device);
 	return s;

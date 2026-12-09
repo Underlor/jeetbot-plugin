@@ -50,6 +50,7 @@ struct RoutingView {
 	std::string noisy_input;       // noisy: the input too loud to check (R59)
 	std::string untested_input;    // unchecked: an input the last check could not hear, with why (R59)
 	bool untested_filter = false;  // its filters stood in the way; otherwise its sound came at the wrong time
+	std::string undo_device;       // undo_failed: the device OBS did not take (R64)
 	bool stock_note = false;       // routed while sources use OBS's own monitoring (R65)
 };
 bool operator==(const RoutingView &a, const RoutingView &b);

@@ -408,6 +408,43 @@ TEST_CASE("R56 R57 R59 R60 R61 R63 R66 routing_line")
 	CHECK(std::string(routing_line_name(RoutingLine::LeakFix)) == "leak_fix");
 }
 
+TEST_CASE("R64 undo_refused_says_so_in_place_of_the_moved_line")
+{
+	// "Undo" that OBS refused: the notice takes the place of the moved line, "Check again" included, and of no
+	// other: a live leak, the outputs, the hint, a missing device and a setup that asks for a check keep their
+	// lines and buttons; without a record there is nothing to undo.
+	LineFacts f;
+	f.routed = true;
+	f.undo_failed = true;
+	CHECK(routing_line(f) == RoutingLine::UndoFailed);
+	f.recheck = true;
+	CHECK(routing_line(f) == RoutingLine::UndoFailed);
+	f.recheck = false;
+	f.leak_live = f.can_route = true;
+	CHECK(routing_line(f) == RoutingLine::LeakFix);
+	f.leak_live = false;
+	f.untested = true;
+	CHECK(routing_line(f) == RoutingLine::Unchecked);
+	f.output_active = true;
+	CHECK(routing_line(f) == RoutingLine::Blocked);
+	f.untested = f.output_active = false;
+	f.noisy = true;
+	CHECK(routing_line(f) == RoutingLine::Noisy);
+	f.noisy = false;
+	f.hint = true;
+	CHECK(routing_line(f) == RoutingLine::Hint);
+	f.hint = false;
+	f.missing = true;
+	CHECK(routing_line(f) == RoutingLine::Missing);
+	f.missing = false;
+	f.running = true;
+	CHECK(routing_line(f) == RoutingLine::Checking);
+	f = {};
+	f.undo_failed = true;
+	CHECK(routing_line(f) == RoutingLine::Clean);
+	CHECK(std::string(routing_line_name(RoutingLine::UndoFailed)) == "undo_failed");
+}
+
 TEST_CASE("R56 R57 R60 recheck_only_from_a_clean_or_moved_line")
 {
 	LineFacts f;
@@ -711,6 +748,23 @@ TEST_CASE("R67 record_dropped_after_user_change")
 	CHECK_FALSE(record_valid("{a}", record_of(p)));
 	CHECK(plan_undo(record_of(p), "{a}").empty());
 	CHECK(get(p, kAudioSection, kMonIdKey) == "{a}"); // only the record goes, [Audio] is the streamer's
+}
+
+TEST_CASE("R67 record_without_its_origin_is_dropped")
+{
+	// A record that does not name the device it came from, by name or by id, could never be undone: it does not
+	// count and goes, even with monitoring where it says.
+	for (int missing = 0; missing < 2; missing++) {
+		Profile p;
+		write_ops(p, plan_route_write({"Default", "default", false, false}, {"Headphones (A)", "{a}"}));
+		p[{kRecordSection, missing == 0 ? kFromNameKey : kFromIdKey}] = "";
+		INFO((missing == 0 ? "no name" : "no id"));
+		CHECK_FALSE(record_valid("{a}", record_of(p)));
+		CHECK(plan_undo(record_of(p), "{a}").empty());
+		write_ops(p, plan_record_drop(record_of(p), "{a}"));
+		CHECK(record_of(p).to_id.empty());
+		CHECK(get(p, kAudioSection, kMonIdKey) == "{a}");
+	}
 }
 
 TEST_CASE("R64 R67 second_enable_keeps_the_first_origin")

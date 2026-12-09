@@ -130,6 +130,10 @@ private:
 
 	jbm::RouteRecord record_;
 	bool missing_ = false;
+	// R64: OBS did not take the device of the last "Undo"; the band says so, naming it, until the line changes or a
+	// button is pressed.
+	bool undo_failed_ = false;
+	std::string undo_failed_device_;
 	// R59: the inputs the last valid run on each device could not hear, so the line can say why.
 	struct UntestedNote {
 		jbm::MonKey mon;

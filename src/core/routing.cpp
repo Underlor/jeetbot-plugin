@@ -207,6 +207,8 @@ RoutingLine routing_line(const LineFacts &f)
 		return RoutingLine::Noisy;
 	if (f.untested)
 		return RoutingLine::Unchecked;
+	if (f.routed && f.undo_failed)
+		return RoutingLine::UndoFailed;
 	if (f.routed) // "Check again" from the dock's menu works on a moved setup too
 		return f.recheck ? RoutingLine::Recheck : RoutingLine::Routed;
 	return f.recheck ? RoutingLine::Recheck : RoutingLine::Clean;
@@ -239,6 +241,8 @@ const char *routing_line_name(RoutingLine l)
 		return "missing";
 	case RoutingLine::Noisy:
 		return "noisy";
+	case RoutingLine::UndoFailed:
+		return "undo_failed";
 	}
 	return "?";
 }
@@ -357,7 +361,8 @@ AudioSnapshot route_origin(const AudioSnapshot &now, const RouteRecord &record, 
 
 bool record_valid(std::string_view current_id, const RouteRecord &record)
 {
-	return !record.to_id.empty() && current_id == record.to_id;
+	return !record.to_id.empty() && !record.from_name.empty() && !record.from_id.empty() &&
+	       current_id == record.to_id;
 }
 
 std::vector<ConfigOp> plan_undo(const RouteRecord &record, std::string_view current_id)
