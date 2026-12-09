@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "obs/router.hpp"
 
+#include <util/bmem.h>
 #include <util/config-file.h>
 #include <util/platform.h>
 
@@ -79,6 +80,46 @@ std::string profile_string(config_t *profile, const char *section, const char *k
 {
 	const char *v = profile ? config_get_string(profile, section, key) : nullptr;
 	return v ? v : "";
+}
+
+std::string current_profile_name()
+{
+	char *name = obs_frontend_get_current_profile();
+	std::string out = name ? name : "";
+	bfree(name);
+	return out;
+}
+
+std::string current_collection_name()
+{
+	char *name = obs_frontend_get_current_scene_collection();
+	std::string out = name ? name : "";
+	bfree(name);
+	return out;
+}
+
+std::vector<std::string> input_uuids()
+{
+	std::vector<std::string> out;
+	obs_enum_sources(
+		[](void *param, obs_source_t *src) {
+			if (const char *uuid = obs_source_get_uuid(src))
+				static_cast<std::vector<std::string> *>(param)->push_back(uuid);
+			return true;
+		},
+		&out);
+	return out;
+}
+
+jbm::RouteRecord record_in(config_t *profile)
+{
+	jbm::RouteRecord r;
+	r.from_name = profile_string(profile, jbm::kRecordSection, jbm::kFromNameKey);
+	r.from_id = profile_string(profile, jbm::kRecordSection, jbm::kFromIdKey);
+	r.had_name = profile_string(profile, jbm::kRecordSection, jbm::kFromHadNameKey) == "true";
+	r.had_id = profile_string(profile, jbm::kRecordSection, jbm::kFromHadIdKey) == "true";
+	r.to_id = profile_string(profile, jbm::kRecordSection, jbm::kToIdKey);
+	return r;
 }
 
 void apply_ops(config_t *profile, const std::vector<jbm::ConfigOp> &ops)
@@ -156,19 +197,33 @@ void Router::on_frontend_event(enum obs_frontend_event event)
 			started_with_mixer_ = started_with_mixer_ || jbm::is_virtual_endpoint(e.name);
 		break;
 	case OBS_FRONTEND_EVENT_PROFILE_CHANGED:
+	case OBS_FRONTEND_EVENT_PROFILE_RENAMED:
+		// New, Duplicate and Rename activate a profile with no PROFILE_CHANGING before it
+		if (moving())
+			abort("profile change");
 		read_record();
 		break;
 	case OBS_FRONTEND_EVENT_SCENE_COLLECTION_CHANGED:
 		loaded_ns_ = os_gettime_ns();
 		baseline_taken_ = false;
 		break;
+	case OBS_FRONTEND_EVENT_STREAMING_STARTING:
+	case OBS_FRONTEND_EVENT_RECORDING_STARTING:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTING:
+		if (moving()) // R57: monitoring never stays on a device nobody confirmed while an output runs
+			abort("an output started");
+		break;
 	case OBS_FRONTEND_EVENT_STREAMING_STARTED:
-	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
 	case OBS_FRONTEND_EVENT_RECORDING_STARTED:
-	case OBS_FRONTEND_EVENT_RECORDING_STOPPED:
 	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STARTED:
-	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED:
+		if (moving())
+			abort("an output started");
 		controller_.refresh(); // R57, R60: the buttons wait for the outputs, the hint waits for them to stop
+		break;
+	case OBS_FRONTEND_EVENT_STREAMING_STOPPED:
+	case OBS_FRONTEND_EVENT_RECORDING_STOPPED:
+	case OBS_FRONTEND_EVENT_REPLAY_BUFFER_STOPPED:
+		controller_.refresh();
 		break;
 	case OBS_FRONTEND_EVENT_PROFILE_CHANGING:
 		abort("profile change");
@@ -224,16 +279,26 @@ std::string Router::check()
 	return "";
 }
 
-// A valid run's results replace the stored ones of the same keys (R60).
+// A valid run's results replace the stored ones of the same keys (R60). An input it could not answer for loses a
+// result that says it does not hear the device, never one that says it does. The results of inputs the collection
+// no longer has go.
 void Router::store(const CheckOutcome &o)
 {
 	if (o.verdict == CheckVerdict::Aborted || o.verdict == CheckVerdict::Untestable)
 		return;
 	checked_since_start_ = true;
-	if (o.inputs.empty())
+	const std::string collection = current_collection_name();
+	const size_t before = results_.to_list().size();
+	results_.prune(collection, input_uuids());
+	for (const UntestedInput &in : o.untested) {
+		const jbm::StoredResult *r = results_.find(o.mon, in.key);
+		if (r && r->cls != jbm::InputClass::Hears)
+			results_.erase(o.mon, in.key);
+	}
+	if (o.inputs.empty() && results_.to_list().size() == before)
 		return;
 	for (const TestedInput &in : o.inputs)
-		results_.put({o.mon, in.key, in.r.cls});
+		results_.put({o.mon, in.key, in.r.cls, collection});
 	ModuleConfig cfg = config_load();
 	cfg.results = results_.to_list();
 	config_save(cfg);
@@ -292,14 +357,22 @@ void Router::on_first(const CheckOutcome &o)
 	snapshot_.id = mon.id;
 	snapshot_.had_name = profile && config_has_user_value(profile, jbm::kAudioSection, jbm::kMonNameKey);
 	snapshot_.had_id = profile && config_has_user_value(profile, jbm::kAudioSection, jbm::kMonIdKey);
+	origin_ =
+		jbm::route_origin(snapshot_, record_in(profile), mon.id); // R67: a second "Fix" keeps the first origin
+	if (origin_.id != snapshot_.id)
+		jb_log(LOG_INFO, "route: moved before: the record keeps \"%s\" id=%s", origin_.name.c_str(),
+		       origin_.id.c_str());
+	move_profile_ = profile;
+	move_profile_name_ = current_profile_name();
+	moved_to_id_.clear();
 
 	jbm::RouteFacts f;
 	f.endpoints = monitoring_endpoints();
 	f.mon_id = mon.id;
 	f.default_id = default_render_device_id();
 	f.comms_default_id = default_comms_device_id();
-	for (const TestedInput &in : o.inputs)
-		if (!in.key.device_or_window.empty())
+	for (const TestedInput &in : o.inputs) // a microphone's id or a window is no render endpoint
+		if (in.output_device)
 			f.capture_ids.push_back(endpoint_of_capture_id(in.key.device_or_window));
 	for (const EarsResult &e : o.ears)
 		if (e.r.cls == jbm::InputClass::Hears)
@@ -342,18 +415,23 @@ void Router::log_not_candidates(const jbm::RouteFacts &f, const std::vector<Ears
 
 void Router::next_candidate()
 {
+	if (!move_intact() || any_audio_output_active()) { // no move while an output is active
+		restore();
+		end("aborted");
+		return;
+	}
 	if (next_ >= candidates_.size()) {
 		restore();
 		end("no_pass");
 		return;
 	}
-	if (any_audio_output_active()) { // no move while an output is active
-		restore();
-		end("aborted");
+	const jbm::Candidate &c = candidates_[next_];
+	if (!obs_set_audio_monitoring_device(c.name.c_str(), c.id.c_str())) {
+		jb_log(LOG_WARNING, "route: libobs did not take \"%s\" id=%s", c.name.c_str(), c.id.c_str());
+		reject_candidate("not-set");
 		return;
 	}
-	const jbm::Candidate &c = candidates_[next_];
-	obs_set_audio_monitoring_device(c.name.c_str(), c.id.c_str());
+	moved_to_id_ = c.id;
 	if (c.ask()) {
 		set_step(Step::AskPlay);
 		pending_answer_ = -1;
@@ -382,12 +460,18 @@ void Router::on_candidate(const CheckOutcome &o)
 	}
 	store(o);
 	const jbm::Candidate &c = candidates_[next_];
-	const bool pass = o.verdict == CheckVerdict::Clean; // every input clean or silent on a valid run
+	// every input clean or silent on a valid run; one the check could not hear does not pass a device
+	const bool pass = o.verdict == CheckVerdict::Clean && o.untested.empty();
 	jb_log(LOG_INFO, "route: try \"%s\" id=%s why=%s -> %s", c.name.c_str(), c.id.c_str(), why_text(c.why),
-	       pass ? "pass" : "fail");
+	       pass ? "pass" : (o.untested.empty() ? "fail" : "untested"));
 	if (!pass) {
 		next_++;
 		next_candidate();
+		return;
+	}
+	if (!move_intact()) { // the profile written would not be the one the move found, or not for this device
+		restore();
+		end("aborted");
 		return;
 	}
 	write_profile(c);
@@ -411,7 +495,7 @@ bool Router::play()
 	const bool started = test_.chime([this](bool played) {
 		if (step_ != Step::Chiming)
 			return;
-		if (!played) { // an output started, or the move was called off
+		if (!played || !move_intact()) { // an output started, the move was called off, or it went elsewhere
 			restore();
 			end("aborted");
 			return;
@@ -444,26 +528,74 @@ bool Router::answer(bool heard)
 	return true;
 }
 
+// The profile "Enable" started in is still the active one, as the same object under the same name: New, Duplicate
+// and Rename switch to another profile with no PROFILE_CHANGING (R67).
+bool Router::same_profile() const
+{
+	return obs_frontend_get_profile_config() == move_profile_ && current_profile_name() == move_profile_name_;
+}
+
+// The move goes on only where it left off: in the profile it started in, with monitoring on the device it set.
+bool Router::move_intact()
+{
+	if (!same_profile()) {
+		jb_log(LOG_INFO, "route: the profile changed during the move");
+		return false;
+	}
+	const Monitoring now = monitoring();
+	if (!moved_to_id_.empty() && now.id != moved_to_id_) {
+		jb_log(LOG_INFO, "route: monitoring went to \"%s\" id=%s during the move", now.name.c_str(),
+		       now.id.c_str());
+		return false;
+	}
+	return true;
+}
+
+// Only after move_intact(), so the profile is the one the snapshot was taken in.
 void Router::write_profile(const jbm::Candidate &c)
 {
 	config_t *profile = obs_frontend_get_profile_config();
-	apply_ops(profile, jbm::plan_route_write(snapshot_, {c.name, c.id, false}));
-	save(profile);
-	jb_log(LOG_INFO, "route: set \"%s\" id=%s from \"%s\" id=%s had_keys=%d", c.name.c_str(), c.id.c_str(),
-	       snapshot_.name.c_str(), snapshot_.id.c_str(), snapshot_.had_name || snapshot_.had_id ? 1 : 0);
+	apply_ops(profile, jbm::plan_route_write(origin_, {c.name, c.id, false}));
+	const bool saved = save(profile);
+	jb_log(LOG_INFO, "route: set \"%s\" id=%s from \"%s\" id=%s had_keys=%d saved=%d", c.name.c_str(), c.id.c_str(),
+	       origin_.name.c_str(), origin_.id.c_str(), origin_.had_name || origin_.had_id ? 1 : 0, saved ? 1 : 0);
 	read_record();
 }
 
-// No candidate passed or the move was called off: the exact device it started from; the profile was not written.
+// No candidate passed or the move was called off; the profile was not written. Only while monitoring is still on
+// the device the move set: anything else there is the streamer's or OBS's doing. Back to the exact device it
+// started from, or, when the profile changed meanwhile, to the active profile's own device, never the old one's.
 void Router::restore()
 {
-	obs_set_audio_monitoring_device(snapshot_.name.c_str(), snapshot_.id.c_str());
-	jb_log(LOG_INFO, "route: back to \"%s\" id=%s", snapshot_.name.c_str(), snapshot_.id.c_str());
+	if (moved_to_id_.empty())
+		return; // nothing moved
+	const std::string ours = moved_to_id_;
+	moved_to_id_.clear();
+	const Monitoring now = monitoring();
+	if (now.id != ours) {
+		jb_log(LOG_INFO, "route: monitoring is on \"%s\" id=%s, not where the move put it: left there",
+		       now.name.c_str(), now.id.c_str());
+		return;
+	}
+	std::string name = snapshot_.name, id = snapshot_.id;
+	if (!same_profile()) {
+		config_t *profile = obs_frontend_get_profile_config();
+		name = profile_string(profile, jbm::kAudioSection, jbm::kMonNameKey);
+		id = profile_string(profile, jbm::kAudioSection, jbm::kMonIdKey);
+		jb_log(LOG_INFO, "route: the profile changed: to its own device");
+	}
+	if (!obs_set_audio_monitoring_device(name.c_str(), id.c_str())) {
+		jb_log(LOG_WARNING, "route: libobs did not take \"%s\" id=%s: monitoring stays on id=%s", name.c_str(),
+		       id.c_str(), ours.c_str());
+		return;
+	}
+	jb_log(LOG_INFO, "route: back to \"%s\" id=%s", name.c_str(), id.c_str());
 }
 
 void Router::end(const char *result)
 {
 	candidates_.clear();
+	moved_to_id_.clear();
 	next_ = 0;
 	pending_answer_ = -1;
 	jb_log(LOG_INFO, "route: end -> %s", result);
@@ -541,7 +673,7 @@ bool Router::can_route()
 	f.default_id = default_render_device_id();
 	f.comms_default_id = default_comms_device_id();
 	for (const CaptureInput &in : controller_.conflict_watch().inputs())
-		if (!in.key.device_or_window.empty())
+		if (in.output_device)
 			f.capture_ids.push_back(endpoint_of_capture_id(in.key.device_or_window));
 	std::vector<std::string> ids;
 	for (const jbm::Endpoint &e : f.endpoints) {
@@ -605,8 +737,7 @@ RoutingView Router::view(const RoutingInputs &in)
 		v.ask_deadline_ns = step_ == Step::Chiming ? 0 : ask_deadline_ns_;
 		v.ask_device = mon.name.empty() ? mon.id : mon.name; // monitoring is on the candidate meanwhile
 	}
-	if (v.line == jbm::RoutingLine::Routed || v.line == jbm::RoutingLine::Missing ||
-	    (f.routed && v.line == jbm::RoutingLine::Recheck))
+	if (f.routed) // also under a line that asks for a check: the band keeps "Heard in" in its tooltip
 		v.route_device = mon.name.empty() ? mon.id : mon.name;
 	return v;
 }
@@ -624,10 +755,16 @@ std::string Router::undo()
 		return "no_record";
 
 	controller_.hold_taps();
-	obs_set_audio_monitoring_device(record_.from_name.c_str(), record_.from_id.c_str());
+	if (!obs_set_audio_monitoring_device(record_.from_name.c_str(), record_.from_id.c_str())) {
+		jb_log(LOG_WARNING, "route: undo: libobs did not take \"%s\" id=%s; the profile and record stay",
+		       record_.from_name.c_str(), record_.from_id.c_str());
+		controller_.release_taps();
+		return "failed";
+	}
 	apply_ops(profile, ops);
-	save(profile);
-	jb_log(LOG_INFO, "route: undo -> \"%s\" id=%s", record_.from_name.c_str(), record_.from_id.c_str());
+	const bool saved = save(profile);
+	jb_log(LOG_INFO, "route: undo -> \"%s\" id=%s saved=%d", record_.from_name.c_str(), record_.from_id.c_str(),
+	       saved ? 1 : 0);
 	read_record();
 	take_stored_baseline(); // before the pass that ends the hold publishes the line
 	controller_.release_taps();
@@ -637,13 +774,7 @@ std::string Router::undo()
 // R67, R68: the record of the current profile, which counts only while monitoring is where it says.
 void Router::read_record()
 {
-	config_t *profile = obs_frontend_get_profile_config();
-	jbm::RouteRecord r;
-	r.from_name = profile_string(profile, jbm::kRecordSection, jbm::kFromNameKey);
-	r.from_id = profile_string(profile, jbm::kRecordSection, jbm::kFromIdKey);
-	r.had_name = profile_string(profile, jbm::kRecordSection, jbm::kFromHadNameKey) == "true";
-	r.had_id = profile_string(profile, jbm::kRecordSection, jbm::kFromHadIdKey) == "true";
-	r.to_id = profile_string(profile, jbm::kRecordSection, jbm::kToIdKey);
+	const jbm::RouteRecord r = record_in(obs_frontend_get_profile_config());
 	record_ = r;
 	missing_ = false;
 	if (!r.to_id.empty()) {
@@ -651,16 +782,45 @@ void Router::read_record()
 		jb_log(LOG_INFO, "route: record to=%s current=%s valid=%d", r.to_id.c_str(), mon.id.c_str(),
 		       jbm::record_valid(mon.id, r) ? 1 : 0);
 	}
+	drop_stale_record();
 	controller_.refresh();
+}
+
+// R67: monitoring is not where "Enable" put it and no move of ours runs: the streamer moved it, and the record goes
+// for good, so that monitoring brought back there later does not offer to undo a move of long ago.
+void Router::drop_stale_record()
+{
+	if (step_ != Step::Idle || record_.to_id.empty())
+		return;
+	const Monitoring mon = monitoring();
+	const std::vector<jbm::ConfigOp> ops = jbm::plan_record_drop(record_, mon.id);
+	config_t *profile = obs_frontend_get_profile_config();
+	if (ops.empty() || !profile)
+		return;
+	apply_ops(profile, ops);
+	const bool saved = save(profile);
+	jb_log(LOG_INFO, "route: monitoring is on id=%s, not on id=%s: record removed saved=%d", mon.id.c_str(),
+	       record_.to_id.c_str(), saved ? 1 : 0);
+	record_ = {};
 }
 
 void Router::tick()
 {
 	if (!baseline_taken_ && loaded_ns_ && os_gettime_ns() >= loaded_ns_ + kSettleNs)
 		take_baseline();
-	if ((step_ == Step::AskPlay || step_ == Step::AskAnswer) && os_gettime_ns() >= ask_deadline_ns_) {
-		reject_candidate("asked-no"); // R63: no answer counts as no
-		return;
+	if (step_ == Step::AskPlay || step_ == Step::AskAnswer) {
+		// an output no frontend event announces (another plugin's), or a device or profile changed under the
+		// question: the move ends now, not when the question times out
+		if (any_audio_output_active() || !move_intact()) {
+			jb_log(LOG_INFO, "route: stopped during the question");
+			restore();
+			end("aborted");
+			return;
+		}
+		if (os_gettime_ns() >= ask_deadline_ns_) {
+			reject_candidate("asked-no"); // R63: no answer counts as no
+			return;
+		}
 	}
 	const uint64_t now = os_gettime_ns();
 	if (now - last_tick_ns_ < kTickNs)
@@ -668,6 +828,7 @@ void Router::tick()
 	last_tick_ns_ = now;
 
 	// R66: reported, never reverted
+	drop_stale_record();
 	const Monitoring mon = monitoring();
 	if (step_ != Step::Idle || !jbm::record_valid(mon.id, record_))
 		return;

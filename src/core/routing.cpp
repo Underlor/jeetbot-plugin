@@ -66,6 +66,11 @@ const char *flag(bool b)
 {
 	return b ? "true" : "false";
 }
+
+bool hands_free(const Endpoint &e)
+{
+	return e.is_bt_hf || contains(e.name, "hands-free");
+}
 } // namespace
 
 bool operator==(const MonKey &a, const MonKey &b)
@@ -81,12 +86,32 @@ bool operator==(const InputKey &a, const InputKey &b)
 
 void ResultStore::put(const StoredResult &r)
 {
-	items_.erase(std::remove_if(items_.begin(), items_.end(),
-				    [&](const StoredResult &x) { return x.mon == r.mon && x.input == r.input; }),
-		     items_.end());
+	erase(r.mon, r.input);
 	items_.push_back(r);
-	if (items_.size() > kMax)
-		items_.erase(items_.begin(), items_.end() - long(kMax));
+	while (items_.size() > kMax) {
+		auto victim = std::find_if(items_.begin(), items_.end(),
+					   [](const StoredResult &x) { return x.cls != InputClass::Hears; });
+		items_.erase(victim != items_.end() ? victim : items_.begin());
+	}
+}
+
+void ResultStore::erase(const MonKey &mon, const InputKey &input)
+{
+	items_.erase(std::remove_if(items_.begin(), items_.end(),
+				    [&](const StoredResult &x) { return x.mon == mon && x.input == input; }),
+		     items_.end());
+}
+
+void ResultStore::prune(std::string_view collection, const std::vector<std::string> &uuids)
+{
+	if (collection.empty())
+		return;
+	items_.erase(std::remove_if(items_.begin(), items_.end(),
+				    [&](const StoredResult &x) {
+					    return x.collection == collection &&
+						   std::find(uuids.begin(), uuids.end(), x.input.uuid) == uuids.end();
+				    }),
+		     items_.end());
 }
 
 const StoredResult *ResultStore::find(const MonKey &mon, const InputKey &input) const
@@ -172,8 +197,6 @@ RoutingLine routing_line(const LineFacts &f)
 		return RoutingLine::Missing;
 	if (f.leak_live) // the buttons of this line wait for the outputs; the dock says which to stop
 		return f.can_route ? RoutingLine::LeakFix : RoutingLine::LeakOnly;
-	if (f.routed) // "Check again" from the dock's menu works on a moved setup too
-		return f.recheck ? RoutingLine::Recheck : RoutingLine::Routed;
 	// R57: what only a check can answer waits for the outputs; a checked setup keeps its line
 	if (f.output_active && (f.untested || f.noisy))
 		return RoutingLine::Blocked;
@@ -183,6 +206,8 @@ RoutingLine routing_line(const LineFacts &f)
 		return RoutingLine::Noisy;
 	if (f.untested)
 		return RoutingLine::Unchecked;
+	if (f.routed) // "Check again" from the dock's menu works on a moved setup too
+		return f.recheck ? RoutingLine::Recheck : RoutingLine::Routed;
 	return f.recheck ? RoutingLine::Recheck : RoutingLine::Clean;
 }
 
@@ -238,7 +263,7 @@ EarsPlan plan_ears(const std::vector<Endpoint> &endpoints, std::string_view mon_
 {
 	std::vector<Endpoint> allowed;
 	for (const Endpoint &e : endpoints)
-		if (probe_allowed(e.id, mon_id, resolved_default))
+		if (probe_allowed(e.id, mon_id, resolved_default) && !hands_free(e))
 			allowed.push_back(e);
 	std::stable_partition(allowed.begin(), allowed.end(),
 			      [](const Endpoint &e) { return !is_virtual_endpoint(e.name); });
@@ -257,7 +282,7 @@ const char *excluded_reason(const RouteFacts &f, const Endpoint &e)
 	for (const std::string &c : f.capture_ids)
 		if (c == e.id || (c == kDefault && e.id == f.default_id))
 			return "captured";
-	if (e.is_bt_hf || contains(e.name, "hands-free"))
+	if (hands_free(e))
 		return "hands-free";
 	return nullptr;
 }
@@ -322,6 +347,13 @@ std::vector<ConfigOp> plan_route_write(const AudioSnapshot &before, const Endpoi
 	};
 }
 
+AudioSnapshot route_origin(const AudioSnapshot &now, const RouteRecord &record, std::string_view current_id)
+{
+	if (!record_valid(current_id, record))
+		return now;
+	return {record.from_name, record.from_id, record.had_name, record.had_id};
+}
+
 bool record_valid(std::string_view current_id, const RouteRecord &record)
 {
 	return !record.to_id.empty() && current_id == record.to_id;
@@ -338,6 +370,19 @@ std::vector<ConfigOp> plan_undo(const RouteRecord &record, std::string_view curr
 	return {
 		restore(kMonNameKey, record.had_name, record.from_name),
 		restore(kMonIdKey, record.had_id, record.from_id),
+		{ConfigOp::Remove, kRecordSection, kFromNameKey, ""},
+		{ConfigOp::Remove, kRecordSection, kFromIdKey, ""},
+		{ConfigOp::Remove, kRecordSection, kFromHadNameKey, ""},
+		{ConfigOp::Remove, kRecordSection, kFromHadIdKey, ""},
+		{ConfigOp::Remove, kRecordSection, kToIdKey, ""},
+	};
+}
+
+std::vector<ConfigOp> plan_record_drop(const RouteRecord &record, std::string_view current_id)
+{
+	if (record.to_id.empty() || record_valid(current_id, record))
+		return {};
+	return {
 		{ConfigOp::Remove, kRecordSection, kFromNameKey, ""},
 		{ConfigOp::Remove, kRecordSection, kFromIdKey, ""},
 		{ConfigOp::Remove, kRecordSection, kFromHadNameKey, ""},

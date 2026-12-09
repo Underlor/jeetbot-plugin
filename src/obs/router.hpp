@@ -60,7 +60,8 @@ public:
 	// "recording", "replay_buffer", "output"). Nothing plays unless it started.
 	std::string check();
 	std::string route();
-	// "" when undone, "running" while a test or move runs, "no_record" when the record does not count.
+	// "" when undone, "running" while a test or move runs, "no_record" when the record does not count, "failed"
+	// when libobs did not take the device (the profile and the record stay as they were).
 	std::string undo();
 	// The ask step: [Play], then [Yes] / [No]. false when the step is not waiting for that.
 	bool play();
@@ -72,7 +73,7 @@ public:
 	// From the reconcile tick: the routed device is still listed (R66); an unanswered question counts as no
 	// after kAskSeconds.
 	void tick();
-	// Any reason a test must not go on: the monitoring device changed, the collection or profile goes, exit.
+	// Any reason a test or move must not go on: the collection or profile goes, an output starts during a move, exit.
 	void abort(const char *why);
 	// What the routing line shows; the controller calls it on every publish.
 	RoutingView view(const RoutingInputs &in);
@@ -95,8 +96,12 @@ private:
 	void test_candidate();
 	void on_candidate(const CheckOutcome &o);
 	void reject_candidate(const char *how);
+	bool moving() const { return step_ != Step::Idle && step_ != Step::Checking; }
+	bool same_profile() const;
+	bool move_intact();
 	void write_profile(const jbm::Candidate &c);
 	void restore();
+	void drop_stale_record();
 	void end(const char *result);
 	void take_baseline();
 	void take_stored_baseline();
@@ -111,7 +116,11 @@ private:
 
 	Step step_ = Step::Idle;
 	bool holding_ = false;
-	jbm::AudioSnapshot snapshot_;
+	jbm::AudioSnapshot snapshot_;      // monitoring as "Enable" found it: what restore() goes back to
+	jbm::AudioSnapshot origin_;        // what the record names as the origin (route_origin)
+	config_t *move_profile_ = nullptr; // the profile "Enable" started in, as an object and a name (R67)
+	std::string move_profile_name_;
+	std::string moved_to_id_; // the device the move set last; "" before the first move and after restore()
 	std::vector<jbm::Candidate> candidates_;
 	size_t next_ = 0;
 	uint64_t ask_deadline_ns_ = 0;

@@ -8,7 +8,7 @@ import time
 import pytest
 
 from lib import obsbench
-from lib.mixer import mixer_setup, null_sink, unload
+from lib.mixer import LATENCY_MS, load, mixer_setup, null_sink, pactl, sink_input_of, unload
 from lib.obsbench import REF_DB, log, log_count, log_lines, profile_ini_section, wait_until
 from routing import add_capture, ears, monitor_on, probe_twins, route, route_ends
 
@@ -75,6 +75,121 @@ def test_route_mixer_many_virtual(bench):
     finally:
         for index in extra:
             unload(index)
+
+
+def test_route_only_output_captures_take_an_endpoint_out(bench):
+    """R62: an endpoint is left out of "Enable" as captured only for an output capture of it. A microphone's device
+    id (here PulseAudio's monitor source of Monitor2, which an input capture may take) is no such capture: the
+    measurement decides about that endpoint like about any other."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        add_capture(bench, m, "monmic", "pulse_input_capture", "mon2.monitor")
+        assert route(bench) == "routed"
+        assert not log_lines(r"-> captured")
+
+
+def test_route_second_fix_keeps_origin(bench):
+    """R64, R67: "Fix" again on a moved setup - an input now hears the device monitoring was moved to - moves it on,
+    and the record still leads back to where the first "Fix" started: one "Undo" brings monitoring and the profile
+    back to how they were before either."""
+    with mixer_setup(bench) as m:
+        leaking_mixer(bench, m)
+        before = profile_ini_section("Audio")
+        assert route(bench) == "routed" and device(bench) == "hw"
+        # a second headset the first one feeds, and a microphone on the first one's sound
+        m.modules["hw2"] = null_sink("hw2", "Headset 2")
+        m.modules["hw2ears"] = load("module-loopback", "source=hw.monitor", "sink=hw2", f"latency_msec={LATENCY_MS}")
+        pactl("set-sink-input-volume", str(sink_input_of(m.modules["hw2ears"])), "0dB")
+        add_capture(bench, m, "hwmic", "pulse_input_capture", "hw.monitor")
+        time.sleep(3)  # a new loopback passes its first second or so late, past the delays the check looks at
+        assert route(bench) == "routed"
+        assert device(bench) == "hw2"
+        assert log_lines(r'route: moved before: the record keeps "Virt" id=virt')
+        record = ini_items(profile_ini_section("Jeetbot"))
+        assert record["RoutedFromId"] == "virt" and record["RoutedToId"] == "hw2", record
+        assert undo(bench) == {"ok": True}
+        assert device(bench) == "virt"
+        after = ini_items(profile_ini_section("Audio"))
+        expected = dict(ini_items(before), MonitoringDeviceName="Virt", MonitoringDeviceId="virt")
+        assert {k: after.get(k) for k in expected} == expected
+        assert set(after) - set(expected) <= OBS_AUDIO_DEFAULTS
+        assert ini_items(profile_ini_section("Jeetbot")) == {}
+
+
+def assert_not_written(audio_before):
+    """The bench profile has no trace of a move: no record, and an [Audio] section as before, give or take the defaults
+    any save of the profile writes."""
+    after = ini_items(profile_ini_section("Audio"))
+    before = ini_items(audio_before)
+    assert after.get("MonitoringDeviceId") != "hw", after
+    assert {k: after.get(k) for k in before} == before
+    assert set(after) - set(before) <= OBS_AUDIO_DEFAULTS
+    assert profile_ini_section("Jeetbot") == ""
+
+
+def _start_ask(bench, m):
+    """"Enable" on the named mixer up to its question about the headset -> the count of route ends before it."""
+    monitor_on(bench, "Speakers (Bench Nova)", "virt")
+    add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+    n = len(route_ends())
+    assert bench.bench_req("monitor_route") == {"ok": True}
+    wait_until(lambda: bench.state()["ask"] == "play", ceiling=40, what="the question")
+    assert device(bench) == "hw"
+    return n
+
+
+def test_route_ask_ends_when_output_starts(bench):
+    """R57, R63: a recording that starts while "Enable" waits for the answer ends the move at once and monitoring goes
+    back: it never stays on a device nobody confirmed while an output runs."""
+    with mixer_setup(bench, "named") as m:
+        n = _start_ask(bench, m)
+        bench.ws.start_record()
+        try:
+            wait_until(lambda: len(route_ends()) > n, ceiling=5, what="the end of Enable")
+            assert route_ends()[-1] == "aborted"
+            assert log_lines(r"route: stopped: an output started")
+            # the dock's state is published right after the end line
+            wait_until(lambda: device(bench) == "virt", ceiling=5, what="monitoring back on virt")
+            assert profile_ini_section("Jeetbot") == ""
+        finally:
+            os.remove(bench.stop_record())
+
+
+def test_route_ask_ends_when_monitoring_moves(bench):
+    """R63, R67: the streamer picks another device while "Enable" waits for the answer: the move ends and leaves
+    monitoring where the streamer put it; nothing is written."""
+    with mixer_setup(bench, "named") as m:
+        before = profile_ini_section("Audio")
+        n = _start_ask(bench, m)
+        assert bench.set_monitoring_device("Monitor2", "mon2") == {"ok": True}
+        wait_until(lambda: len(route_ends()) > n, ceiling=10, what="the end of Enable")
+        assert route_ends()[-1] == "aborted"
+        assert log_lines(r'route: monitoring went to "Monitor2" id=mon2 during the move')
+        assert log_lines(r'route: monitoring is on "Monitor2" id=mon2, not where the move put it: left there')
+        assert device(bench) == "mon2"
+        assert_not_written(before)
+
+
+def test_route_ask_ends_on_new_profile(bench):
+    """R63, R67: a new profile made while "Enable" waits for the answer (New, like Duplicate and Rename, switches
+    profiles with no warning before): the move ends at once, the new profile keeps the device it brings, and neither
+    profile gets the move written into it."""
+    with mixer_setup(bench, "named") as m:
+        before = profile_ini_section("Audio")
+        n = _start_ask(bench, m)
+        bench.ws.create_profile("made")
+        try:
+            wait_until(lambda: len(route_ends()) > n, ceiling=5, what="the end of Enable")
+            assert route_ends()[-1] == "aborted"
+            assert log_lines(r"route: stopped: profile change")
+            wait_until(lambda: device(bench) != "hw", ceiling=5, what="monitoring off the headset")
+            assert_not_written(before)
+            with open(f"{obsbench.CONFIG}/basic/profiles/made/basic.ini", errors="replace") as f:
+                made = f.read()
+            assert "[Jeetbot]" not in made and "MonitoringDeviceId=hw\n" not in made
+        finally:
+            bench.set_profile("bench")
+            bench.ws.remove_profile("made")
 
 
 def test_route_no_candidate(bench):
@@ -186,13 +301,21 @@ def test_route_restart_persists(bench):
 
 
 def test_route_user_takes_over(bench):
-    """R67: the user picks another device after the move: the record no longer counts, there is nothing to undo."""
+    """R67: the user picks another device after the move: the record no longer counts, there is nothing to undo, and
+    it is removed, so that the device picked back later by hand does not revive an "Undo" of the old move."""
     with mixer_setup(bench) as m:
         leaking_mixer(bench, m)
         assert route(bench) == "routed"
         monitor_on(bench, "Monitor2", "mon2")
         assert undo(bench) == {"ok": False, "error": "no_record"}
         assert device(bench) == "mon2"
+        wait_until(lambda: log_lines(r"route: monitoring is on id=mon2, not on id=hw: record removed saved=1"),
+                   what="the record removed")
+        assert ini_items(profile_ini_section("Jeetbot")) == {}
+        monitor_on(bench, "Headset", "hw")
+        time.sleep(3)  # past the tick
+        assert undo(bench) == {"ok": False, "error": "no_record"}
+        assert bench.state()["routed"] is False
 
 
 def test_route_profile_switch(bench):

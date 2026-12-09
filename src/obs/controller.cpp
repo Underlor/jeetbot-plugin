@@ -492,7 +492,12 @@ void Controller::publish()
 		return a.name != b.name ? a.name < b.name : a.uuid < b.uuid;
 	});
 	next->unrouted_unheard = needs_setup && !conflict_.any_capture_live(); // R53
-	if (routing_) {
+	// The routing line reads the frontend's outputs, which exist only once OBS has loaded; while suspended (before
+	// that, and over a collection change) the band keeps the line it had.
+	if (routing_ && suspended_) {
+		std::lock_guard<std::mutex> lock(snap_mutex_);
+		next->routing = snapshot_->routing;
+	} else if (routing_) {
 		RoutingInputs in;
 		in.leak_live = next->conflict;
 		bool any_stock = false;

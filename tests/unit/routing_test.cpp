@@ -170,12 +170,12 @@ TEST_CASE("R56 result_store_keeps_64_newest_and_round_trips")
 {
 	ResultStore s;
 	for (int i = 0; i < 70; i++)
-		s.put({kMon, InputKey{"uuid-" + std::to_string(i), "k", "d", ""}, InputClass::Clean});
+		s.put({kMon, InputKey{"uuid-" + std::to_string(i), "k", "d", ""}, InputClass::Clean, "Main"});
 	REQUIRE(s.to_list().size() == ResultStore::kMax);
 	CHECK(s.find(kMon, InputKey{"uuid-5", "k", "d", ""}) == nullptr);
 	CHECK(s.find(kMon, InputKey{"uuid-6", "k", "d", ""}) != nullptr);
 	// a new result for the same keys replaces the old one and becomes the newest
-	s.put({kMon, InputKey{"uuid-6", "k", "d", ""}, InputClass::Hears});
+	s.put({kMon, InputKey{"uuid-6", "k", "d", ""}, InputClass::Hears, "Main"});
 	CHECK(s.to_list().size() == ResultStore::kMax);
 	CHECK(s.to_list().back().cls == InputClass::Hears);
 	CHECK(s.find(kMon, InputKey{"uuid-6", "k", "d", ""})->cls == InputClass::Hears);
@@ -185,11 +185,56 @@ TEST_CASE("R56 result_store_keeps_64_newest_and_round_trips")
 	for (size_t i = 0; i < s.to_list().size(); i++) {
 		CHECK(back.to_list()[i].input == s.to_list()[i].input);
 		CHECK(back.to_list()[i].cls == s.to_list()[i].cls);
+		CHECK(back.to_list()[i].collection == s.to_list()[i].collection);
 	}
 	// a longer list than the store holds keeps its newest entries
 	std::vector<StoredResult> long_list(s.to_list());
-	long_list.insert(long_list.begin(), {kMon, InputKey{"uuid-old", "k", "d", ""}, InputClass::Clean});
+	long_list.insert(long_list.begin(), {kMon, InputKey{"uuid-old", "k", "d", ""}, InputClass::Clean, "Main"});
 	CHECK(ResultStore::from_list(long_list).find(kMon, InputKey{"uuid-old", "k", "d", ""}) == nullptr);
+}
+
+TEST_CASE("R56 R58 result_store_drops_other_results_before_a_hears")
+{
+	// The oldest result is a Hears: newer clean ones go first, so the input that hears the device stays in the leak
+	// set however many results come after it.
+	ResultStore s;
+	s.put({kMon, kMic, InputClass::Hears, "Main"});
+	for (int i = 0; i < 100; i++)
+		s.put({kMon, InputKey{"uuid-" + std::to_string(i), "k", "d", ""}, InputClass::Clean, "Main"});
+	REQUIRE(s.to_list().size() == ResultStore::kMax);
+	REQUIRE(s.find(kMon, kMic) != nullptr);
+	CHECK(s.find(kMon, kMic)->cls == InputClass::Hears);
+	CHECK(s.find(kMon, InputKey{"uuid-36", "k", "d", ""}) == nullptr);
+	CHECK(s.find(kMon, InputKey{"uuid-37", "k", "d", ""}) != nullptr);
+	CHECK(leak_set({}, s, kMon, {kMic}) == std::set<std::string>{"uuid-mic"});
+	// only Hears left: the oldest of them goes
+	ResultStore h;
+	for (int i = 0; i <= int(ResultStore::kMax); i++)
+		h.put({kMon, InputKey{"uuid-" + std::to_string(i), "k", "d", ""}, InputClass::Hears, "Main"});
+	CHECK(h.to_list().size() == ResultStore::kMax);
+	CHECK(h.find(kMon, InputKey{"uuid-0", "k", "d", ""}) == nullptr);
+}
+
+TEST_CASE("R56 R58 result_store_prunes_removed_inputs_of_the_open_collection_only")
+{
+	// A check drops the results of inputs its collection no longer has. Another collection's inputs do not exist
+	// while it is closed: its results, a Hears among them, stay for when it opens again.
+	ResultStore s;
+	s.put({kMon, kMic, InputClass::Clean, "Main"});
+	s.put({kMon, kDesktop, InputClass::Hears, "Main"});
+	s.put({kMon, kGame, InputClass::Hears, "Second"});
+	s.put({kMon, InputKey{"uuid-old", "k", "d", ""}, InputClass::Clean,
+	       ""}); // from a version that kept no collection
+	s.prune("Main", {"uuid-mic"});
+	CHECK(s.find(kMon, kMic) != nullptr);
+	CHECK(s.find(kMon, kDesktop) == nullptr);
+	CHECK(s.find(kMon, kGame) != nullptr);
+	CHECK(s.find(kMon, InputKey{"uuid-old", "k", "d", ""}) != nullptr);
+	s.prune("", {}); // no collection known: nothing goes
+	CHECK(s.to_list().size() == 3);
+	s.erase(kMon, kMic);
+	CHECK(s.find(kMon, kMic) == nullptr);
+	CHECK(s.to_list().size() == 2);
 }
 
 // ── when a check runs ────────────────────────────────────────────────────────────────────────────────────────────
@@ -337,6 +382,19 @@ TEST_CASE("R56 R57 R59 R60 R61 R63 R66 routing_line")
 	CHECK(routing_line(f) == RoutingLine::Routed);
 	f.missing = true;
 	CHECK(routing_line(f) == RoutingLine::Missing); // R66
+	f.missing = false;
+	f.output_active = false;
+	f.untested = true;
+	CHECK(routing_line(f) == RoutingLine::Unchecked); // a moved setup with a new input asks for a check too
+	f.noisy = true;
+	CHECK(routing_line(f) == RoutingLine::Noisy);
+	f.hint = true;
+	CHECK(routing_line(f) == RoutingLine::Hint);
+	f.output_active = true;
+	CHECK(routing_line(f) == RoutingLine::Blocked);
+	f.output_active = f.hint = f.noisy = f.untested = false;
+	CHECK(routing_line(f) == RoutingLine::Routed);
+	f.missing = true;
 	f.running = true;
 	CHECK(routing_line(f) == RoutingLine::Checking);
 	f.asking = true;
@@ -368,6 +426,9 @@ TEST_CASE("R56 R57 R60 recheck_only_from_a_clean_or_moved_line")
 	f.recheck = true;
 	f.routed = true;
 	CHECK(routing_line(f) == RoutingLine::Recheck); // the menu's "Check again" after "Enable"
+	f.hint = true;
+	CHECK(routing_line(f) == RoutingLine::Hint);
+	f.hint = false;
 	f.missing = true;
 	CHECK(routing_line(f) == RoutingLine::Missing);
 	CHECK(std::string(routing_line_name(RoutingLine::Recheck)) == "recheck");
@@ -422,6 +483,23 @@ TEST_CASE("R69 ears_hardware_first_and_never_capped_for_a_virtual_one")
 	REQUIRE(small.probe.size() == 2);
 	CHECK(small.probe[0].id == "{rt}");
 	CHECK(small.probe[1].id == "{mic}");
+}
+
+TEST_CASE("R62 R69 ears_never_on_hands_free")
+{
+	// A Hands-Free endpoint is never a candidate (excluded_reason), so no probe is spent on it.
+	const std::vector<Endpoint> list = {{"Headset (WH-1000XM4 Hands-Free AG Audio)", "{hf-name}"},
+					    {"Headset (Jabra Link 380)", "{hf-flag}", true},
+					    {"Headphones (FiiO K11)", "{fiio}"}};
+	const EarsPlan p = plan_ears(list, "{speakers}", "");
+	REQUIRE(p.probe.size() == 1);
+	CHECK(p.probe[0].id == "{fiio}");
+	CHECK(p.skipped.empty());
+	RouteFacts f;
+	f.mon_id = "{speakers}";
+	for (const Endpoint &e : list)
+		CHECK((std::string(excluded_reason(f, e) ? excluded_reason(f, e) : "") == "hands-free") ==
+		      (e.id != "{fiio}"));
 }
 
 // ── candidates ───────────────────────────────────────────────────────────────────────────────────────────────────
@@ -605,8 +683,46 @@ TEST_CASE("R67 record_ignored_after_user_change")
 	CHECK_FALSE(record_valid("{b}", r));
 	CHECK(plan_undo(r, "{b}").empty());
 	CHECK_FALSE(record_valid("{a}", RouteRecord{}));
-	// the next write of ours replaces the whole record
-	write_ops(p, plan_route_write({"Headphones (B)", "{b}", true, true}, {"Headphones (C)", "{c}"}));
+	// a write of ours from there records the device it found
+	CHECK(route_origin({"Headphones (B)", "{b}", true, true}, record_of(p), "{b}").id == "{b}");
+	write_ops(p, plan_route_write(route_origin({"Headphones (B)", "{b}", true, true}, record_of(p), "{b}"),
+				      {"Headphones (C)", "{c}"}));
 	CHECK(record_of(p).from_id == "{b}");
 	CHECK(record_of(p).to_id == "{c}");
+}
+
+TEST_CASE("R67 record_dropped_after_user_change")
+{
+	// Monitoring found away from where "Enable" put it: the record goes, so monitoring brought back to that device
+	// by hand later never revives an "Undo" to a device of long ago.
+	Profile p{{{"Audio", "MonitoringDeviceId"}, "{x}"}};
+	write_ops(p, plan_route_write({"X", "{x}", false, true}, {"Headphones (A)", "{a}"}));
+	CHECK(plan_record_drop(record_of(p), "{a}").empty());  // it counts
+	CHECK(plan_record_drop(RouteRecord{}, "{b}").empty()); // there is none
+	write_ops(p, plan_record_drop(record_of(p), "{b}"));
+	CHECK(record_of(p).to_id.empty());
+	CHECK(record_of(p).from_id.empty());
+	CHECK_FALSE(record_valid("{a}", record_of(p)));
+	CHECK(plan_undo(record_of(p), "{a}").empty());
+	CHECK(get(p, kAudioSection, kMonIdKey) == "{a}"); // only the record goes, [Audio] is the streamer's
+}
+
+TEST_CASE("R64 R67 second_enable_keeps_the_first_origin")
+{
+	// "Fix" again on a moved setup (a new input hears the new device): the record still leads back to where the
+	// first "Fix" started, not to the device in between, and one "Undo" restores the profile as it was.
+	const std::string name = "Speakers (Realtek(R) Audio)";
+	const std::string id = "{realtek}";
+	const Profile before{{{"Audio", "MonitoringDeviceName"}, name}, {{"Audio", "MonitoringDeviceId"}, id}};
+	Profile p = before;
+	write_ops(p, plan_route_write({name, id, true, true}, {"Headphones (A)", "{a}"}));
+	const AudioSnapshot at_a{"Headphones (A)", "{a}", true, true};
+	const AudioSnapshot origin = route_origin(at_a, record_of(p), "{a}");
+	CHECK(origin.id == id);
+	CHECK(origin.name == name);
+	write_ops(p, plan_route_write(origin, {"Headphones (B)", "{b}"}));
+	CHECK(record_of(p).from_id == id);
+	CHECK(record_of(p).to_id == "{b}");
+	write_ops(p, plan_undo(record_of(p), "{b}"));
+	CHECK(p == before);
 }

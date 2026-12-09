@@ -30,15 +30,22 @@ struct StoredResult {
 	MonKey mon;
 	InputKey input;
 	InputClass cls = InputClass::Silent;
+	std::string collection; // the scene collection the input is in; "" when not known
 };
 
-// The last valid result per (monitoring device, input); at most kMax, the oldest dropped. to_list and from_list
-// are what the plugin's config file keeps, oldest first.
+// The last valid result per (monitoring device, input); at most kMax. Over that, the oldest result that is not Hears
+// goes first, and only when every one is Hears the oldest of all: a dropped Hears would let an input that hears the
+// monitoring device count as clean (R58). to_list and from_list are what the plugin's config file keeps, oldest
+// first.
 class ResultStore {
 public:
 	static constexpr size_t kMax = 64;
 	void put(const StoredResult &r); // replaces a result with the same keys, which becomes the newest
 	const StoredResult *find(const MonKey &mon, const InputKey &input) const;
+	void erase(const MonKey &mon, const InputKey &input);
+	// Drops the results of inputs of this collection that are not among `uuids`, the inputs it has now. Results of
+	// other collections, and those with no collection, stay: their inputs exist only while their collection is open.
+	void prune(std::string_view collection, const std::vector<std::string> &uuids);
 	const std::vector<StoredResult> &to_list() const { return items_; }
 	static ResultStore from_list(const std::vector<StoredResult> &list);
 
@@ -124,6 +131,7 @@ struct LineFacts {
 	bool untested = false; // an input has no result for the monitoring device
 	bool recheck = false;  // the user asked to check a clean or moved setup again: "Check" under its warning
 };
+// A moved setup shows the lines that ask for a check, like any other; "Heard in" names the device it was moved to.
 RoutingLine routing_line(const LineFacts &f);
 const char *routing_line_name(RoutingLine l);
 
@@ -163,9 +171,10 @@ std::vector<Candidate> rank_candidates(const RouteFacts &f);
 // when it may try it.
 const char *excluded_reason(const RouteFacts &f, const Endpoint &e);
 
-// The ears probes of "Enable" (R69): the endpoints probe_allowed lets through, every one not named as a mixer or cable
-// before every one that is (a mixer re-renders into a hardware endpoint, which is where the streamer hears it), each
-// group in the listed order, at most kMaxEarsProbes. A probe is one loopback capture with a 4.5 s mono ring for the
+// The ears probes of "Enable" (R69): the endpoints probe_allowed lets through, except Hands-Free ones, which are never
+// a candidate (excluded_reason); every one not named as a mixer or cable before every one that is (a mixer re-renders
+// into a hardware endpoint, which is where the streamer hears it), each group in the listed order, at most
+// kMaxEarsProbes. A probe is one loopback capture with a 4.5 s mono ring for the
 // length of one check. skipped: what the cap left out.
 inline constexpr size_t kMaxEarsProbes = 16;
 struct EarsPlan {
@@ -195,9 +204,15 @@ struct RouteRecord {
 	std::string to_id;
 };
 std::vector<ConfigOp> plan_route_write(const AudioSnapshot &before, const Endpoint &to);
+// What a route write records as its origin: while a record counts (a second "Enable" from a moved setup), the device
+// the first one started from, so that "Undo" still goes back there; otherwise the device monitoring is on now.
+AudioSnapshot route_origin(const AudioSnapshot &now, const RouteRecord &record, std::string_view current_id);
 // The record counts only while monitoring is still where "Enable" put it.
 bool record_valid(std::string_view current_id, const RouteRecord &record);
 // Nothing when the record does not count.
 std::vector<ConfigOp> plan_undo(const RouteRecord &record, std::string_view current_id);
+// R67: monitoring is not where "Enable" put it, so the streamer moved it: the record goes, so that it never counts
+// again should monitoring come back to that device. Nothing when there is no record or it counts.
+std::vector<ConfigOp> plan_record_drop(const RouteRecord &record, std::string_view current_id);
 
 } // namespace jbm

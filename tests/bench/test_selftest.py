@@ -148,6 +148,30 @@ def test_check_output_before_marker_plays_nothing(bench):
         assert ms == 0, f"{ms} ms of sound in the recording, peak {peak:.1f} dBFS"
 
 
+def test_check_drops_results_of_removed_inputs(bench):
+    """R56, R58: a check drops the stored results of inputs its collection no longer has."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "gone", "pulse_output_capture", "mon.monitor")
+        add_capture(bench, m, "kept", "pulse_output_capture", "mon.monitor")
+        uuids = {i["inputName"]: i["inputUuid"] for i in bench.ws.get_input_list().inputs}
+        run_check(bench)
+
+        def stored():  # the router writes the file after the check has reported
+            if not os.path.exists(obsbench.PLUGIN_CONFIG):
+                return {}
+            with open(obsbench.PLUGIN_CONFIG) as f:
+                return {r["uuid"]: r["collection"] for r in json.load(f).get("results", [])}
+
+        wait_until(lambda: {uuids["gone"], uuids["kept"]} <= set(stored()), what="both results stored")
+        assert stored()[uuids["kept"]] == "bench"
+        bench.ws.remove_input("gone")
+        m.inputs.remove("gone")
+        run_check(bench)
+        wait_until(lambda: uuids["gone"] not in stored(), what="the removed input's result dropped")
+        assert uuids["kept"] in stored()
+
+
 def test_check_negligible_bleed(bench):
     """R58: a route 40 dB down is a negligible bleed: clean, and its gain is in the log."""
     with mixer_setup(bench, "bleed") as m:

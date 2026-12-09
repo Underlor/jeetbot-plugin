@@ -164,3 +164,17 @@ def test_recheck_routed_setup(bench):
         assert bench.bench_req("monitor_recheck", {"on": False}) == {"ok": True}
         wait_routing(bench, "routed")
         assert len(results()) == n and probe_twins() == twins
+
+
+def test_routed_setup_asks_for_a_check(bench):
+    """R60, R62: a moved setup says what any other says when an input comes that no check covers: the line asks for a
+    check; "Undo" stays, and the device monitoring was moved to is still named."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        assert route(bench) == "routed"
+        wait_routing(bench, "routed")
+        add_capture(bench, m, "other", "pulse_output_capture", "mon.monitor")
+        wait_routing(bench, "hint")
+        state = bench.state()
+        assert state["routed"] is True and state["route_device"] == "Headset", state
