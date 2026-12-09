@@ -265,11 +265,13 @@ struct Slot {
 	bool primary = false;
 	int width = 0;
 	bool short_always = false; // the short label at any width (the full one stays in the tooltip)
+	bool short_last = false;   // the short label only where the sound warning itself would be cut
 };
 
 struct Spec {
 	IconKind icon = IconKind::Info;
 	QString head, head_short; // the short one where the full one does not fit
+	QString head_tip;         // "" for the full head
 	Slot btn[3];
 	QString hint, hint_short, hint_tail, hint_tip;
 	QString info, info_device, info_tip;
@@ -288,6 +290,14 @@ void set_hint(Spec &s, const char *key)
 {
 	s.hint = jb_tr(key);
 	s.hint_short = jb_tr((std::string(key) + ".Short").c_str());
+}
+
+// A note that gives way, then the sound warning of the button beside it, which never does: "другого нет · тихо, 2 с".
+void set_note_and_sound(Spec &s, const char *note, const char *sound)
+{
+	set_hint(s, note);
+	s.hint_tail = " · " + jb_tr((std::string(sound) + ".Short").c_str());
+	s.hint_tip = s.hint + " · " + jb_tr(sound);
 }
 
 // The short label of a button where the locale has one ("<key>.Short"), else empty.
@@ -321,7 +331,7 @@ Spec spec_of(const RoutingView &v, const QString &device)
 		set_head(s, "Band.Noisy");
 		s.head = s.head.arg(QString::fromStdString(v.noisy_input));
 		s.btn[0] = {BandAct::Check, "Band.Check", !live, true};
-		s.hint = jb_tr("Band.NoisyHint");
+		set_note_and_sound(s, "Band.NoisyHint", "Band.Sound2");
 		break;
 	case L::Blocked:
 		s.icon = IconKind::Live;
@@ -375,11 +385,12 @@ Spec spec_of(const RoutingView &v, const QString &device)
 		s.amber = true;
 		set_head(s, "Band.Leak");
 		s.btn[0] = {BandAct::WhatToDo, "Band.WhatToDo"};
+		s.btn[0].short_last = true; // "?" in a narrow dock, so that "тихо, 2 с" stays
 		s.btn[1] = {BandAct::Check, "Band.CheckAgain", !live};
 		if (live)
 			s.hint = live_tr(v.blocked_by, ".Check");
 		else
-			set_hint(s, "Band.NoDevice");
+			set_note_and_sound(s, "Band.NoDevice", "Band.Sound2");
 		break;
 	case L::Asking:
 		s.icon = IconKind::Ask;
@@ -409,6 +420,9 @@ Spec spec_of(const RoutingView &v, const QString &device)
 		s.btn[0] = {BandAct::Undo, "Band.Undo"}; // R64: also while live
 		break;
 	}
+	// a moved setup under a line that asks for a check still says where monitoring was moved to
+	if (!v.route_device.empty() && s.info.isEmpty() && v.line != L::Missing)
+		s.head_tip = s.head + "\n" + jb_tr("Band.HeardIn") + QString::fromStdString(v.route_device);
 	return s;
 }
 
@@ -499,7 +513,7 @@ void StatusBand::show_view(const RoutingView &v, const QString &device)
 	head_->setText(s.head);
 	head_->short_text = s.head_short;
 	head_->update();
-	head_->setToolTip(s.head);
+	head_->setToolTip(s.head_tip.isEmpty() ? s.head : s.head_tip);
 	setAccessibleName(s.head);
 
 	if (s.amber != amber_ || !styled_) {
@@ -514,7 +528,7 @@ void StatusBand::show_view(const RoutingView &v, const QString &device)
 		QPushButton *b = buttons_[i];
 		QString label, label_short;
 		int width = 0;
-		bool enabled = false, primary = false, short_always = false;
+		bool enabled = false, primary = false, short_always = false, short_last = false;
 		if (s.keep) { // the buttons of the state the check started from, all disabled
 			acts_[i] = BandAct::None;
 			const bool first = !kept_.any && i == 0;
@@ -522,22 +536,26 @@ void StatusBand::show_view(const RoutingView &v, const QString &device)
 			label_short = kept_.any ? kept_.label_short[i]
 						: (first ? short_label("Band.CheckSetup") : QString());
 			short_always = kept_.short_always[i];
+			short_last = kept_.short_last[i];
 			width = kept_.width[i];
 		} else {
 			acts_[i] = s.btn[i].act;
 			label = s.btn[i].key ? jb_tr(s.btn[i].key) : QString();
 			label_short = short_label(s.btn[i].key);
 			short_always = s.btn[i].short_always;
+			short_last = s.btn[i].short_last;
 			width = s.btn[i].width;
 			enabled = s.btn[i].enabled;
 			primary = s.btn[i].primary;
 			kept_.label[i] = label;
 			kept_.label_short[i] = label_short;
 			kept_.short_always[i] = short_always;
+			kept_.short_last[i] = short_last;
 			kept_.width[i] = width;
 		}
 		full_[i] = short_always && !label_short.isEmpty() ? label_short : label;
 		short_[i] = label_short;
+		last_[i] = short_last && !label_short.isEmpty();
 		b->setText(full_[i]);
 		b->setToolTip(label_short.isEmpty() ? QString() : label);
 		b->setAccessibleName(label);
@@ -617,7 +635,9 @@ void StatusBand::resizeEvent(QResizeEvent *e)
 }
 
 // The buttons with a short form take it only where their full labels would cut the short form of the sound hint after
-// them ("тихо, 8 с"). A hint with no short form ("check after the stream") leaves the buttons as they are.
+// them ("тихо, 8 с", or a note and the sound: "другого нет · тихо, 2 с"). A last-resort short form ("?") only where
+// even the sound after a note would be cut. A hint with no short form ("check after the stream") leaves the buttons
+// as they are.
 void StatusBand::fit_buttons()
 {
 	bool any_short = false;
@@ -644,8 +664,16 @@ void StatusBand::fit_buttons()
 	need += fm.horizontalAdvance(hint_->short_text) + fm.horizontalAdvance(hint_->tail);
 	if (need <= row_->width())
 		return;
+	need = fm.horizontalAdvance(hint_->tail);
+	for (int i = 0; i < 3; i++) {
+		if (!buttons_[i]->isHidden() && !short_[i].isEmpty() && !last_[i])
+			set(i, short_[i]);
+		need += buttons_[i]->isHidden() ? 0 : buttons_[i]->minimumWidth() + kRowSpacing;
+	}
+	if (need <= row_->width())
+		return;
 	for (int i = 0; i < 3; i++)
-		if (!buttons_[i]->isHidden() && !short_[i].isEmpty())
+		if (!buttons_[i]->isHidden() && last_[i])
 			set(i, short_[i]);
 }
 

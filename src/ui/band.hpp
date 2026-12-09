@@ -63,6 +63,7 @@ private:
 	BandAct acts_[3] = {BandAct::None, BandAct::None, BandAct::None};
 	// The label of each button where there is room (the short one for a "short_always" slot), and its short form.
 	QString full_[3], short_[3];
+	bool last_[3] = {false, false, false}; // a short form only where the sound warning would be cut
 	ElidedLabel *hint_;
 	QWidget *row_;
 	BandInfo *info_;
@@ -77,6 +78,7 @@ private:
 	struct Kept {
 		QString label[3], label_short[3];
 		bool short_always[3] = {false, false, false};
+		bool short_last[3] = {false, false, false};
 		int width[3] = {0, 0, 0};
 		QString hint, hint_short, hint_tail, hint_tip;
 		bool any = false;

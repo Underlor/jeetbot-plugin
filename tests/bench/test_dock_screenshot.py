@@ -222,9 +222,10 @@ def test_dock_band_screenshot(bench, lang):
 
 @pytest.mark.parametrize("lang", ["ru-RU", "en-US"])
 def test_dock_band_more_screenshot(bench, lang):
-    """The band where "Enable" has nowhere to go (R61), an input too loud to check (R59), and the question about a
-    device with no measured proof (R63): "Play signal", then "Yes" and "No" disabled while it plays, then waiting for
-    the answer with the line of the 30 s running down, and "Again" in the slot of "Play signal"."""
+    """The band where "Enable" has nowhere to go (R61) and an input too loud to check (R59), at 340 and 235 px, and
+    the question about a device with no measured proof (R63): "Play signal", then "Yes" and "No" disabled while it
+    plays, then waiting for the answer with the line of the 30 s running down, and "Again" in the slot of "Play
+    signal"."""
     restart_in(bench, lang)
     with mixer_setup(bench, "no_ears") as m:
         monitor_on(bench, "Virt", "virt")
@@ -237,11 +238,13 @@ def test_dock_band_more_screenshot(bench, lang):
         assert bench.bench_req("monitor_route") == {"ok": True}
         wait_until(lambda: len(route_ends()) > n, ceiling=60, what="the end of Enable")
         routing_shot(bench, "leak_only", lang)
+        routing_shot(bench, "leak_only", lang, "leak_only-narrow", 235, 400)  # every sound button keeps its warning
     with mixer_setup(bench, "noise") as m:
         monitor_on(bench, "Virt", "virt")
         add_mixer_capture(bench, m, "loud", "pulse_output_capture", "noisy.monitor")
         run_check(bench)
         routing_shot(bench, "noisy", lang)
+        routing_shot(bench, "noisy", lang, "noisy-narrow", 235, 400)
     with mixer_setup(bench, "named") as m:
         monitor_on(bench, "Speakers (Bench Nova)", "virt")
         add_mixer_capture(bench, m, "streammic", "pulse_input_capture", "streammic")

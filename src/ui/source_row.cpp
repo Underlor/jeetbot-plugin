@@ -225,8 +225,12 @@ void ElidedLabel::paintEvent(QPaintEvent *)
 	const QFontMetrics fm = fontMetrics();
 	const int room = std::max(0, width() - fm.horizontalAdvance(tail));
 	const QString t = short_text.isEmpty() || fm.horizontalAdvance(text()) <= room ? text() : short_text;
+	const QString shown = fm.elidedText(t, Qt::ElideRight, room);
+	// a text cut to nothing takes the separator before the tail with it: "тихо, 2 с", not "· тихо, 2 с"
+	const bool gone = shown.isEmpty() || shown == QString(QChar(0x2026));
+	const QString sep = QStringLiteral(" · ");
 	p.drawText(rect(), static_cast<int>(h ? h : Qt::AlignLeft) | Qt::AlignVCenter,
-		   fm.elidedText(t, Qt::ElideRight, room) + tail);
+		   gone && tail.startsWith(sep) ? tail.mid(sep.size()) : shown + tail);
 }
 
 void open_properties(const std::string &uuid)
