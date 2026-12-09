@@ -4,7 +4,7 @@
 # The binary built here is mounted into every bench image (build-plugin.sh).
 FROM jeetbot-bench:31.1.2
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-install.sh \
     build-essential cmake ninja-build qt6-base-dev libxkbcommon-dev libvulkan-dev libsimde-dev \
     clang-format git \
  && rm -rf /var/lib/apt/lists/*

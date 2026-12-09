@@ -4,7 +4,8 @@
 ARG UBUNTU=24.04
 # The crash report preloaded into OBS (crashstack.c), built against the libc of the image it runs in.
 FROM ubuntu:${UBUNTU} AS crashstack
-RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev && rm -rf /var/lib/apt/lists/*
+COPY apt-install.sh /usr/local/bin/
+RUN apt-install.sh gcc libc6-dev && rm -rf /var/lib/apt/lists/*
 COPY crashstack.c /src/
 RUN gcc -shared -fPIC -O2 -g -Wall -o /libcrashstack.so /src/crashstack.c
 
@@ -12,7 +13,9 @@ FROM ubuntu:${UBUNTU}
 ARG OBS_DEB_URL
 ARG OBS_DEB_SHA256
 ENV DEBIAN_FRONTEND=noninteractive
-RUN apt-get update && apt-get install -y --no-install-recommends \
+# apt-install.sh retries a failed apt-get install (a mirror out of sync); Dockerfile.build and run.sh's ASan image use it
+COPY apt-install.sh /usr/local/bin/
+RUN apt-install.sh \
     ca-certificates curl xvfb xauth xdotool dbus-x11 fonts-dejavu-core fonts-noto-color-emoji \
     libgl1-mesa-dri libglx-mesa0 libegl1 libgbm1 mesa-vulkan-drivers \
     pulseaudio pulseaudio-utils ffmpeg sox procps gdb libcap2-bin \
@@ -20,7 +23,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && pip3 install --break-system-packages obsws-python==1.8.1 \
  && curl -fsSL -o /tmp/obs.deb "$OBS_DEB_URL" \
  && echo "$OBS_DEB_SHA256  /tmp/obs.deb" | sha256sum -c - \
- && apt-get install -y --no-install-recommends /tmp/obs.deb \
+ && apt-install.sh /tmp/obs.deb \
  && rm -rf /var/lib/apt/lists/* /tmp/obs.deb \
  # gdb attaches as the non-root user obs: where kernel.yama.ptrace_scope is 1 (hosted runners) that takes the capability
  # in the file, on top of `--cap-add SYS_PTRACE` in run.sh
