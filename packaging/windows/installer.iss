@@ -53,7 +53,7 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Messages]
 en.FinishedLabelNoIcons=Setup has finished installing [name].%n%nStart OBS Studio, or restart it if it is open. The plugin's dock is in Tools → "Volume for me (Jeetbot)".
-ru.FinishedLabelNoIcons=Установка [name] завершена.%n%nЗапусти OBS Studio или перезапусти её, если она открыта. Док плагина — в меню «Сервис» → «Громкость для меня (Jeetbot)».
+ru.FinishedLabelNoIcons=Установка [name] завершена.%n%nЗапустите OBS Studio или перезапустите её, если она открыта. Док плагина — в меню «Сервис» → «Громкость для меня (Jeetbot)».
 
 [CustomMessages]
 en.ObsFound=OBS Studio found: %1
@@ -61,9 +61,9 @@ ru.ObsFound=Найдена OBS Studio %1
 en.ObsMissing=No installed OBS Studio found.
 ru.ObsMissing=Установленная OBS Studio не найдена.
 en.ObsTooOld=OBS Studio %1 is installed. The plugin needs OBS Studio 31.1 or newer: update OBS Studio, then run this setup again.
-ru.ObsTooOld=Установлена OBS Studio %1, а плагину нужна OBS Studio 31.1 или новее. Обнови OBS Studio и запусти установку снова.
+ru.ObsTooOld=Установлена OBS Studio %1, а плагину нужна OBS Studio 31.1 или новее. Обновите OBS Studio и запустите установку снова.
 en.ObsNotFound=Setup found no installed OBS Studio.%n%nFor an OBS Studio unpacked from a zip (portable), close this setup and use the file that ends in -portable.zip.%n%nInstall for an installed OBS Studio anyway?
-ru.ObsNotFound=Установленная OBS Studio не найдена.%n%nЕсли OBS Studio распакована из архива (портативная), закрой установку и возьми архив, имя которого заканчивается на -portable.zip.%n%nВсё равно установить для установленной OBS Studio?
+ru.ObsNotFound=Установленная OBS Studio не найдена.%n%nЕсли OBS Studio распакована из архива (портативная), закройте установку и возьмите архив, имя которого заканчивается на -portable.zip.%n%nВсё равно установить для установленной OBS Studio?
 
 [Files]
 Source: "{#SourceDir}\*"; DestDir: "{#PluginDir}"; Flags: ignoreversion recursesubdirs createallsubdirs

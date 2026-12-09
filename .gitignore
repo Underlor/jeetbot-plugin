@@ -16,6 +16,7 @@
 !.gersemirc
 !.gitignore
 !buildspec.json
+!CHANGELOG.md
 !CMakeLists.txt
 !CMakePresets.json
 !LICENSE

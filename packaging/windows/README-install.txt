@@ -18,8 +18,7 @@ Jeetbot для OBS Studio — установка                                
 
 3. jeetbot-<версия>-windows-x64-portable.zip — для портативной OBS Studio: распакованной
    из архива, с файлом portable_mode.txt в её папке. Закрой OBS Studio и распакуй архив
-   в папку OBS — ту, где лежат bin, data и obs-plugins; на вопрос о замене файлов ответь
-   «Да».
+   в папку OBS — ту, где лежат папки bin и data; на вопрос о замене файлов ответь «Да».
 
 Внимание: OBS Studio, распакованная из архива без файла portable_mode.txt, считается
 установленной: она берёт плагины из C:\ProgramData и делит настройки с установленной OBS.
@@ -48,8 +47,8 @@ Windows защитила ваш компьютер»: нажми «Подроб�
 - установщик: Параметры Windows → Приложения → «Jeetbot for OBS Studio» → Удалить.
   Удаляется только папка C:\ProgramData\obs-studio\plugins\jeetbot;
 - архив: удали папку C:\ProgramData\obs-studio\plugins\jeetbot;
-- портативный архив: удали в папке OBS plugins\jeetbot, data\obs-plugins\jeetbot и
-  obs-plugins\64bit\jeetbot.dll с jeetbot.pdb.
+- портативный архив: удали в папке OBS plugins\jeetbot, data\obs-plugins\jeetbot,
+  obs-plugins\64bit\jeetbot.dll с jeetbot.pdb, а также README-install.txt и LICENSE.txt.
 Источники, которые ты слушал со своей громкостью, после удаления в наушниках молчат: включи
 им мониторинг OBS («Расширенные свойства звука» → «Мониторинг аудио»). Стрим удаление
 не затрагивает.
@@ -75,7 +74,7 @@ The release has three files; pick one.
 
 3. jeetbot-<version>-windows-x64-portable.zip — for a portable OBS Studio: one unpacked
    from a zip, with a file portable_mode.txt in its folder. Close OBS Studio and unpack the
-   zip into the OBS folder, the one that holds bin, data and obs-plugins; answer "Yes" when
+   zip into the OBS folder, the one that holds the folders bin and data; answer "Yes" when
    asked to replace files.
 
 Note: an OBS Studio unpacked from a zip without portable_mode.txt counts as installed: it
@@ -106,8 +105,8 @@ device yourself: Settings → Audio → Advanced → Monitoring Device). Then:
 - setup: Windows Settings → Apps → "Jeetbot for OBS Studio" → Uninstall. It removes the
   folder C:\ProgramData\obs-studio\plugins\jeetbot and nothing else;
 - zip: delete the folder C:\ProgramData\obs-studio\plugins\jeetbot;
-- portable zip: in the OBS folder delete plugins\jeetbot, data\obs-plugins\jeetbot and
-  obs-plugins\64bit\jeetbot.dll with jeetbot.pdb.
+- portable zip: in the OBS folder delete plugins\jeetbot, data\obs-plugins\jeetbot,
+  obs-plugins\64bit\jeetbot.dll with jeetbot.pdb, and README-install.txt and LICENSE.txt.
 Sources you heard at your own level are silent in your headphones afterwards: turn OBS
 monitoring on for them ("Advanced Audio Properties" → "Audio Monitoring"). The stream is
 not affected.
