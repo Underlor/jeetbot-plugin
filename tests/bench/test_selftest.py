@@ -22,6 +22,24 @@ from routing import (add_capture, check, inputs, monitor_on, probe_twins, result
 SERIES = os.environ.get("BENCH_OBS_SERIES")
 
 
+def stored_results():
+    """The routing-check results the plugin keeps in its config file -> a list, [] when there is no file at all. OBS
+    saves the file by renaming the old one to .bak and only then the new one, written as .tmp, into place: no file but
+    a .tmp is a save in between, and the read waits for the new file."""
+
+    def read():
+        path = obsbench.PLUGIN_CONFIG
+        try:
+            with open(path) as f:
+                return (json.load(f).get("results", []),)
+        except FileNotFoundError:
+            return None if os.path.exists(f"{path}.tmp") or os.path.exists(path) else ([],)
+        except json.JSONDecodeError:
+            return None
+
+    return wait_until(read, ceiling=5, what="a readable plugin config")[0]
+
+
 def test_no_sound_without_click(bench):
     """R56: across a session in which everything that used to start a check happens - OBS starting with saved results
     and a mixer present, an ear switched on, a capture added, the monitoring device changed, a recording started and
@@ -143,9 +161,7 @@ def test_check_moved_monitoring_mid_test(bench):
         assert wait_results(1)[3] == "aborted"
         assert log_lines(r"check: monitoring moved from virt \(\) to mon2 \(\) during the test")
         assert inputs() == {}
-        if os.path.exists(obsbench.PLUGIN_CONFIG):
-            with open(obsbench.PLUGIN_CONFIG) as f:
-                assert json.load(f).get("results", []) == []
+        assert stored_results() == []
 
 
 def test_check_output_before_marker_plays_nothing(bench):
@@ -181,18 +197,18 @@ def test_check_drops_results_of_removed_inputs(bench):
         run_check(bench)
 
         def stored():  # the router writes the file after the check has reported
-            if not os.path.exists(obsbench.PLUGIN_CONFIG):
-                return {}
-            with open(obsbench.PLUGIN_CONFIG) as f:
-                return {r["uuid"]: r["collection"] for r in json.load(f).get("results", [])}
+            return {r["uuid"]: r["collection"] for r in stored_results()}
+
+        def dropped():
+            s = stored()
+            return uuids["gone"] not in s and uuids["kept"] in s
 
         wait_until(lambda: {uuids["gone"], uuids["kept"]} <= set(stored()), what="both results stored")
         assert stored()[uuids["kept"]] == "bench"
         bench.ws.remove_input("gone")
         m.inputs.remove("gone")
         run_check(bench)
-        wait_until(lambda: uuids["gone"] not in stored(), what="the removed input's result dropped")
-        assert uuids["kept"] in stored()
+        wait_until(dropped, what="the removed input's result dropped and the other one kept")
 
 
 def test_check_gain_filter_lifts_a_bleed(bench):
