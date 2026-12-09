@@ -34,9 +34,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 namespace {
 
 constexpr float kPreRollSeconds = 0.5f;  // the backgrounds are measured over this before the marker
-constexpr float kCopyWaitSeconds = 1.5f; // the longest the marker waits for a copy to send its first sound
+constexpr float kCopyWaitSeconds = 1.5f; // the longest the marker waits for the copies' sound
 constexpr float kRingSeconds = 6.0f;     // pre-roll, the wait for copies, marker and tail, with room for late callbacks
 constexpr float kSlackSeconds = 0.25f;   // waited after the tail: a source delivers its audio a little after its stamp
+// The least of a copy's sound its background is measured over; the marker waits for it within kCopyWaitSeconds.
+constexpr float kCopyBackgroundSeconds = 0.25f;
 constexpr size_t kChunkFrames = 1024;
 constexpr float kFadeSeconds = 0.01f;       // the fade-out written when the test stops early
 constexpr uint64_t kAheadNs = 100000000;    // stamped ahead like the twin's chunks (tap_cb.cpp)
@@ -535,6 +537,14 @@ void SelfTest::work(uint64_t gen)
 				continue;
 			const size_t n = std::min(t.l->written.load(std::memory_order_acquire), pre);
 			backgrounds.push_back(rms_db(t.storage.data(), n));
+			// The copy hears what a gate or a suppressor keeps out of the input: the marker is raised above that
+			// too. A copy opens its device anew and can begin after the pre-roll, so its background is everything
+			// it sent before the marker, from its first sound on (wait_for_copies waited for enough of it).
+			const size_t cn = t.cl ? t.cl->written.load(std::memory_order_acquire) : 0;
+			if (cn) {
+				const size_t from = t.cl->first.load(std::memory_order_relaxed);
+				backgrounds.push_back(rms_db(t.copy_storage.data() + from, cn - from));
+			}
 		}
 		marker_db_ = jbm::marker_level_db(backgrounds);
 		marker_ = jbm::make_marker(seed_, int(rate_));
@@ -591,16 +601,21 @@ void SelfTest::work(uint64_t gen)
 }
 
 // Worker. A copy opens its device anew and can take a while to send its first sound: the marker waits, up to
-// kCopyWaitSeconds, for every copy whose input already sends. False when the check stops meanwhile.
+// kCopyWaitSeconds, for every copy whose input already sends to send kCopyBackgroundSeconds of sound, its
+// background. False when the check stops meanwhile.
 bool SelfTest::wait_for_copies()
 {
 	const uint64_t until = os_gettime_ns() + uint64_t(kCopyWaitSeconds * 1e9f);
+	const size_t enough = size_t(kCopyBackgroundSeconds * float(rate_));
 	for (;;) {
 		bool waiting = false;
-		for (const Target &t : targets_)
-			if (t.cl && t.cl->written.load(std::memory_order_acquire) == 0 &&
-			    t.l->written.load(std::memory_order_acquire) > 0)
+		for (const Target &t : targets_) {
+			if (!t.cl || t.l->written.load(std::memory_order_acquire) == 0)
+				continue;
+			const size_t cn = t.cl->written.load(std::memory_order_acquire);
+			if (cn == 0 || cn - t.cl->first.load(std::memory_order_relaxed) < enough)
 				waiting = true;
+		}
 		if (!waiting || os_gettime_ns() >= until)
 			return true;
 		if (!sleep_until(os_gettime_ns() + kSleepStepNs))

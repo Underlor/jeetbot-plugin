@@ -48,7 +48,8 @@ std::vector<float> make_marker(uint32_t seed, int rate, float seconds = kMarkerS
 double marker_send_at(size_t sent, int rate, float lead_seconds);
 
 // The peak level to play the marker at: kMarkerFloorDb, raised to the loudest background (dBFS RMS of each tested
-// input over the pre-roll) plus kMarkerAboveBackgroundDb, never above kMarkerCapDb.
+// input over the pre-roll, and of a filtered input's copy without filters over what it sent before the marker) plus
+// kMarkerAboveBackgroundDb, never above kMarkerCapDb.
 float marker_level_db(const std::vector<float> &backgrounds_db);
 
 } // namespace jbm

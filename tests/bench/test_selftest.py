@@ -14,7 +14,7 @@ import time
 import pytest
 
 from lib import obsbench
-from lib.mixer import mixer_setup
+from lib.mixer import mixer_setup, pactl, sink_input_of
 from lib.obsbench import REF_DB, leak_count, log, log_count, log_lines, record_marker_energy, wait_until
 from routing import (add_capture, check, inputs, monitor_on, probe_twins, results, route, run_check, run_check_settled,
                      wait_results)
@@ -103,6 +103,28 @@ def test_check_gated_input_hears(bench):
         assert run_check(bench)[3] == "clean"
         assert inputs()["streammic"][0] in ("clean", "silent")
         assert not log_lines(r"-> untested")
+
+
+def test_check_gated_input_over_a_room_floor(bench):
+    """R56, R58: Mic/Aux behind a noise gate in a room with a steady floor of -42 dBFS on its device, which keeps the
+    gate closed. After its filters the input is silent; its copy without them hears the floor, so the test sound is
+    raised by that floor as well. With nothing routed the input is clean, not too loud to tell; a route 20 dB down,
+    under the floor, is found."""
+    with mixer_setup(bench) as m:
+        m.play_noise("streammix", -42.0, seconds=60)
+        pactl("set-sink-input-volume", str(sink_input_of(m.modules["stream"])), "-20dB")
+        add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        bench.ws.create_source_filter("streammic", "gate", "noise_gate_filter", {})
+        monitor_on(bench, "Monitor2", "mon2")
+        _, marker_db, _, result = run_check(bench)
+        assert (result, inputs()["streammic"][0]) == ("clean", "clean")
+        assert log_lines(r'check input "streammic": after its filters silent gain=\S+, before them clean')
+        assert float(marker_db) == pytest.approx(-35, abs=2)  # the floor plus 7 dB
+
+        monitor_on(bench, "Virt", "virt")
+        assert run_check_settled(bench)[3] == "leak"
+        assert inputs()["streammic"][0] == "hears"
+        assert log_lines(r'check input "streammic": after its filters silent gain=\S+, before them hears')
 
 
 def test_check_moved_monitoring_mid_test(bench):

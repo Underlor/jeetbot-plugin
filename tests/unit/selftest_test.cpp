@@ -415,6 +415,27 @@ TEST_CASE("R58 negligible_bleed_is_clean_and_measured")
 	CHECK(r.gain_db == doctest::Approx(-40.0).epsilon(0.075)); // +-3 dB
 }
 
+TEST_CASE("R58 room_floor_behind_a_gate_is_clean")
+{
+	// A gate or a suppressor keeps a room floor out of what an input sends, and its copy without filters hears it.
+	// The marker is raised by the louder background of the two: with nothing routed the copy reads clean, not too
+	// loud to tell, and a route at the leak line is found. Raised by the silent side alone, the copy is noisy.
+	for (double floor_db : {-50.0, -45.0, -42.0, -37.0}) {
+		INFO("floor " << floor_db);
+		const float level = marker_level_db({-200.0f, float(floor_db)}); // after the filters, before them
+		const Signal played = scaled(make_marker(kSeed, kRate), level);
+		const Signal floor = room_noise(played.size() + samples(1.5), floor_db);
+		CHECK(analyse(played, floor, kRate).cls == InputClass::Clean);
+		Signal routed = floor;
+		const Signal route = scaled(played, kLeakGainDb);
+		for (size_t i = 0; i < route.size(); i++)
+			routed[samples(0.3) + i] += route[i];
+		CHECK(analyse(played, routed, kRate).cls == InputClass::Hears);
+	}
+	const Signal quiet = played_marker(-200.0);
+	CHECK(analyse(quiet, room_noise(quiet.size() + samples(1.5), -42.0), kRate).cls == InputClass::Noisy);
+}
+
 TEST_CASE("R58 direct_route_gain_is_measured")
 {
 	// The logged gain is what the route does to the marker; a wrong estimate moves the leak line.

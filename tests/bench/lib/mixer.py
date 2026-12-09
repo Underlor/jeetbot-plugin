@@ -107,7 +107,7 @@ class Mixer:
         first (an output capture of <sink>.monitor then hears the noise)."""
         if sink not in self.modules:
             self.modules[sink] = null_sink(sink, sink.capitalize())
-        path = f"/tmp/noise{int(db)}.wav"
+        path = f"/tmp/noise{int(db)}_{seconds}.wav"
         if not os.path.exists(path):
             amp = 10 ** (db / 20) * math.sqrt(3)  # uniform noise: RMS = amp / sqrt(3)
             rnd = random.Random(7)
