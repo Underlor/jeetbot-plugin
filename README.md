@@ -76,8 +76,11 @@ something records your headphones, "Fix" moves OBS's monitoring device to one th
 previous device back exactly.
 
 An audio input or output capture with a filter (a noise gate, noise suppression) is heard after its filters and, where
-it can be, before them as well (R58). When it could not be heard without them, the band says "Not checked: "…" is
-behind its filters": turn its filters off for the check, click "Check and set up", then turn them back on (R59).
+it can be, before them as well, through a copy of it without filters (R58). The test sound then waits up to 1.5 s for
+that copy's first quarter of a second, and is raised by the background the copy hears as well as by the input's own,
+never above −30 dBFS: room noise that a gate keeps out does not leave the input too loud to check. When it could not
+be heard without its filters, the band says "Not checked: "…" is behind its filters": turn its filters off for the
+check, click "Check and set up", then turn them back on (R59).
 
 ## Limits
 
