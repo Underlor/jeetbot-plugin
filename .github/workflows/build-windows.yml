@@ -18,7 +18,7 @@ on:
         default: RelWithDebInfo
     outputs:
       artifact:
-        description: Name of the artifact that holds the product zip
+        description: Name of the artifact that holds the product files (setup, two zips, SHA256SUMS)
         value: ${{ jobs.build.outputs.artifact }}
 permissions:
   contents: read
@@ -66,11 +66,26 @@ jobs:
           target: x64
           config: ${{ env.CONFIG }}
 
-      - name: Upload product zip
+      - name: Checksums
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $Names = '${{ steps.setup.outputs.artifact }}-setup.exe', '${{ steps.setup.outputs.artifact }}.zip', '${{ steps.setup.outputs.artifact }}-portable.zip'
+          $Lines = foreach ( $Name in $Names ) {
+            '{0}  {1}' -f (Get-FileHash -Path "release/$Name" -Algorithm SHA256).Hash.ToLowerInvariant(), $Name
+          }
+          # LF line ends, so that sha256sum -c reads the file as it is
+          [IO.File]::WriteAllText("$PWD/release/SHA256SUMS", ($Lines -join "`n") + "`n")
+          Get-Content release/SHA256SUMS
+
+      - name: Upload product files
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.setup.outputs.artifact }}
-          path: release/${{ steps.setup.outputs.artifact }}.zip
+          path: |
+            release/${{ steps.setup.outputs.artifact }}-setup.exe
+            release/${{ steps.setup.outputs.artifact }}.zip
+            release/${{ steps.setup.outputs.artifact }}-portable.zip
+            release/SHA256SUMS
           retention-days: 30
           if-no-files-found: error
 

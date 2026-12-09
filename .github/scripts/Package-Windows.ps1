@@ -26,13 +26,23 @@ if ( $PSVersionTable.PSVersion -lt '7.2.0' ) {
     exit 2
 }
 
+# Three files from one build, all with the same DLL:
+#   <name>-<version>-windows-x64.zip            installed OBS: the folder <name> goes to %ProgramData%\obs-studio\plugins
+#   <name>-<version>-windows-x64-portable.zip   portable OBS: unpacked into the OBS folder
+#   <name>-<version>-windows-x64-setup.exe      installed OBS: writes the same folder as the first zip
+# Where each OBS version looks:
+#   OBS 33, installed: plugins\<name>\<name>.dll. It also reads plugins\<name>\bin\64bit, but lists a plugin found
+#     there as "Legacy" and skips that copy when the first one is loaded.
+#   OBS 31.1 and 32, installed: plugins\<name>\bin\64bit\<name>.dll only.
+#   OBS 33, portable: <OBS>\plugins\<name>\<name>.dll; <OBS>\obs-plugins\64bit as "Legacy", skipped the same way.
+#   OBS 31.1 and 32, portable: <OBS>\obs-plugins\64bit\<name>.dll with <OBS>\data\obs-plugins\<name> only.
+# So each package carries both places, and every version loads exactly one copy.
 function Package {
     trap {
         Write-Error $_
         exit 2
     }
 
-    $ScriptHome = $PSScriptRoot
     $ProjectRoot = Resolve-Path -Path "$PSScriptRoot/../.."
     $BuildSpecFile = "${ProjectRoot}/buildspec.json"
 
@@ -48,24 +58,63 @@ function Package {
     $ProductVersion = $BuildSpec.version
 
     $OutputName = "${ProductName}-${ProductVersion}-windows-${Target}"
+    $Release = [IO.Path]::GetFullPath("${ProjectRoot}/release")
+    $Installed = "${Release}/${Configuration}/${ProductName}"
+    $Stage = [IO.Path]::GetFullPath("${Release}/stage")
 
-    $RemoveArgs = @{
-        ErrorAction = 'SilentlyContinue'
-        Path = @(
-            "${ProjectRoot}/release/${ProductName}-*-windows-*.zip"
-        )
+    $Binaries = @(Get-ChildItem -Path "${Installed}/bin/64bit" -File)
+    if ( -not ( $Binaries.Name -contains "${ProductName}.dll" ) ) {
+        throw "${ProductName}.dll is not in ${Installed}/bin/64bit"
     }
 
-    Remove-Item @RemoveArgs
+    Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -Path @(
+        $Stage
+        "${Release}/${ProductName}-*-windows-*"
+    )
+
+    Log-Group "Staging ${ProductName} for installed OBS..."
+    $InstalledRoot = "${Stage}/installed"
+    $Plugin = "${InstalledRoot}/${ProductName}"
+    New-Item -ItemType Directory -Force -Path "${Plugin}/bin/64bit" | Out-Null
+    Copy-Item -Path $Binaries.FullName -Destination $Plugin
+    Copy-Item -Path $Binaries.FullName -Destination "${Plugin}/bin/64bit"
+    Copy-Item -Recurse -Path "${Installed}/data" -Destination $Plugin
+
+    Log-Group "Staging ${ProductName} for portable OBS..."
+    $PortableRoot = "${Stage}/portable"
+    New-Item -ItemType Directory -Force -Path @(
+        "${PortableRoot}/plugins/${ProductName}"
+        "${PortableRoot}/obs-plugins/64bit"
+        "${PortableRoot}/data/obs-plugins"
+    ) | Out-Null
+    Copy-Item -Path $Binaries.FullName -Destination "${PortableRoot}/plugins/${ProductName}"
+    Copy-Item -Recurse -Path "${Installed}/data" -Destination "${PortableRoot}/plugins/${ProductName}"
+    Copy-Item -Path $Binaries.FullName -Destination "${PortableRoot}/obs-plugins/64bit"
+    Copy-Item -Recurse -Path "${Installed}/data" -Destination "${PortableRoot}/data/obs-plugins/${ProductName}"
+
+    foreach ( $Root in $InstalledRoot, $PortableRoot ) {
+        Copy-Item -Path "${ProjectRoot}/packaging/windows/README-install.txt" -Destination $Root
+        Copy-Item -Path "${ProjectRoot}/LICENSE" -Destination "${Root}/LICENSE.txt"
+    }
 
     Log-Group "Archiving ${ProductName}..."
-    $CompressArgs = @{
-        Path = (Get-ChildItem -Path "${ProjectRoot}/release/${Configuration}" -Exclude "${OutputName}*.*")
-        CompressionLevel = 'Optimal'
-        DestinationPath = "${ProjectRoot}/release/${OutputName}.zip"
-        Verbose = ($Env:CI -ne $null)
+    Compress-Archive -Force -CompressionLevel Optimal -Path "${InstalledRoot}/*" -DestinationPath "${Release}/${OutputName}.zip"
+    Compress-Archive -Force -CompressionLevel Optimal -Path "${PortableRoot}/*" -DestinationPath "${Release}/${OutputName}-portable.zip"
+
+    Log-Group "Building the installer..."
+    $Iscc = (Get-Command -Name iscc.exe -ErrorAction SilentlyContinue).Source
+    if ( -not $Iscc ) {
+        $Iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
     }
-    Compress-Archive -Force @CompressArgs
+    Invoke-External $Iscc /Qp `
+        "/DAppVersion=${ProductVersion}" `
+        "/DSourceDir=$([IO.Path]::GetFullPath($Plugin))" `
+        "/DLicenseFile=$([IO.Path]::GetFullPath("${ProjectRoot}/LICENSE"))" `
+        "/O${Release}" `
+        "/F${OutputName}-setup" `
+        "${ProjectRoot}/packaging/windows/installer.iss"
+
+    Get-ChildItem -Path "${Release}/${OutputName}*" | Format-Table -Property Name, Length | Out-String | Write-Output
     Log-Group
 }
 

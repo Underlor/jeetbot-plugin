@@ -2,7 +2,9 @@ name: Release
 run-name: Release ${{ github.ref_name }}
 on:
   push:
-    tags: ['[0-9]+.[0-9]+.[0-9]+*']
+    tags: ['v*']
+  # By hand: the same build and checks, and a draft named check-<version>-<run> to look at and delete
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
@@ -21,24 +23,64 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Name the release
+        id: name
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          version=$(jq -r .version buildspec.json)
+          if [ "$EVENT" = push ]; then
+            if [ "$REF_NAME" != "v$version" ]; then
+              echo "tag $REF_NAME does not match version $version in buildspec.json"
+              exit 1
+            fi
+            tag=$REF_NAME
+            title="Jeetbot $version"
+          else
+            tag="check-$version-$RUN_NUMBER"
+            title=$tag
+          fi
+          {
+            echo "version=$version"
+            echo "tag=$tag"
+            echo "title=$title"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: actions/download-artifact@v4
         with:
           name: ${{ needs.build.outputs.artifact }}
           path: dist
 
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum -c SHA256SUMS
+          [ "$(ls | wc -l)" -eq 4 ] || { echo "dist holds other files than the three products and SHA256SUMS:"; ls; exit 1; }
+
       - name: Scan the product for the test interface
         run: |
-          mkdir unpacked
           for z in dist/*.zip; do unzip -q "$z" -d "unpacked/$(basename "$z" .zip)"; done
           count=$(find unpacked -name '*.dll' | wc -l)
-          if [ "$count" -eq 0 ]; then echo "no DLL in the product zip: nothing to scan"; exit 1; fi
+          if [ "$count" -ne 4 ]; then echo "expected 4 DLLs in the two zips, found $count"; exit 1; fi
           find unpacked -name '*.dll' -print0 | xargs -0 -r tools/scan_hooks.sh
 
-      - name: Checksums
-        run: cd dist && sha256sum -- *.zip > SHA256SUMS && cat SHA256SUMS
+      - name: Release notes
+        env:
+          VERSION: ${{ steps.name.outputs.version }}
+        run: |
+          awk -v v="$VERSION" '/^## /{f = ($2 == v); next} f' CHANGELOG.md > notes.md
+          if ! grep -q '[^[:space:]]' notes.md; then echo "CHANGELOG.md has no entry for $VERSION"; exit 1; fi
+          cat >> notes.md <<'EOF'
 
-      - name: Create the draft pre-release
+          Which file to take, how to install and uninstall, and how to check a file against `SHA256SUMS`: `README-install.txt` in either zip, or the Install section of the README. The files are not signed.
+          EOF
+          cat notes.md
+
+      - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" dist/* --draft --prerelease --title "$TAG" --generate-notes
+          TAG: ${{ steps.name.outputs.tag }}
+          TITLE: ${{ steps.name.outputs.title }}
+        run: gh release create "$TAG" dist/* --draft --prerelease --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md
