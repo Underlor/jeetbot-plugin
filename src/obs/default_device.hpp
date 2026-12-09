@@ -25,6 +25,10 @@ void close_capture(obs_source_t *capture);
 // only, which take another client on the same device without disturbing the input. Never a kind that can open a
 // device for one client alone (ASIO, ALSA) or a video device.
 bool capture_copy_allowed(const char *kind);
+// Whether a capture stamps its audio by the device's clock rather than by when it arrived: a WASAPI capture with
+// "use device timing" (an output capture's default) or an application capture. PulseAudio, ALSA and the rest stamp by
+// arrival. The routing check moves only device-stamped audio to where its stamps say (core/listen.hpp).
+bool device_timed_capture(obs_source_t *capture);
 // The device_id an output capture of this monitoring endpoint takes, and back: on PulseAudio a sink is captured
 // through its monitor source "<sink>.monitor"; on Windows both are the endpoint id.
 std::string capture_id_of_endpoint(const std::string &endpoint_id);

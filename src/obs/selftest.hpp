@@ -123,6 +123,7 @@ private:
 		std::string name;
 		jbm::Endpoint endpoint;         // of an ears probe
 		bool output_device = false;     // as capture_input_key says
+		bool device_timed = false;      // as device_timed_capture says
 		bool filtered = false;          // the input has an enabled audio filter
 		bool copied = false;            // listened to through a copy without its filters (probe)
 		bool gone = false;              // removed during the test, or never listened to: not tested

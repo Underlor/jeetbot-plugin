@@ -24,8 +24,14 @@ struct Ring {
 	std::vector<float> samples;
 	ListenBuffer buf;
 	size_t written = 0;
+	size_t first = SIZE_MAX;
 
-	explicit Ring(size_t frames) : samples(frames, 0.0f), buf{samples.data(), frames, kRate, kBaseNs} {}
+	// A device-timed source (a loopback) unless said otherwise.
+	explicit Ring(size_t frames, bool device_timed = true)
+		: samples(frames, 0.0f),
+		  buf{samples.data(), frames, kRate, kBaseNs, device_timed}
+	{
+	}
 
 	// One chunk of `mono` from `from` on, `frames` long, on every channel of `channels` that `on` names.
 	void send(const std::vector<float> &mono, size_t from, size_t frames, uint64_t ts, size_t channels = 2,
@@ -38,7 +44,7 @@ struct Ring {
 		std::vector<const float *> p;
 		for (auto &pl : planes)
 			p.push_back(pl.data());
-		written = listen_place(buf, written, ts, p.data(), channels, frames);
+		written = listen_place(buf, written, ts, p.data(), channels, frames, &first);
 	}
 };
 
@@ -167,4 +173,68 @@ TEST_CASE("R58 listener_reads_a_route_at_its_level_in_a_surround_mix")
 	q.written = listen_place(q.buf, 0, at_frame(0), quiet, 2, kChunk);
 	CHECK(q.written == kChunk);
 	CHECK(q.samples[0] == 0.0f);
+}
+
+TEST_CASE("R58 listener_keeps_appending_an_arrival_stamped_input_after_a_stall")
+{
+	// A microphone stamps its chunks by when they arrive. After a 200 ms stall of its capture thread the chunks it
+	// held arrive back to back with late stamps: every one still follows the one before, nothing is moved or lost.
+	const std::vector<float> src = ramp(60 * kChunk);
+	Ring r(70 * kChunk, false);
+	for (size_t k = 0; k < 60; k++) {
+		int64_t arrival = int64_t((k + 1) * kChunk);
+		if (k >= 20 && k < 40)
+			arrival = std::max(arrival, int64_t(40 * kChunk)); // held from chunk 20 to 40, then all at once
+		r.send(src, k * kChunk, kChunk, at_frame(arrival - int64_t(kChunk)));
+	}
+	CHECK(r.written == 60 * kChunk);
+	for (size_t i = 0; i < 60 * kChunk; i++)
+		REQUIRE(r.samples[i] == src[i]);
+}
+
+TEST_CASE("R58 listener_route_through_a_stalled_microphone_is_found_at_its_gain")
+{
+	// The marker through a microphone whose capture thread stalled 200 ms in the middle of it, and one that delivers
+	// in bursts of 150 ms throughout: found at its level, the leak not read low.
+	const std::vector<float> played = [] {
+		std::vector<float> m = make_marker(11, int(kRate));
+		for (float &v : m)
+			v *= std::pow(10.0f, kMarkerFloorDb / 20.0f);
+		return m;
+	}();
+	const size_t lag = 3 * kRate / 100; // 30 ms route
+	std::vector<float> route(played.size() + lag + 20 * kChunk, 0.0f);
+	std::copy(played.begin(), played.end(), route.begin() + long(lag));
+	const int64_t stall_from = 100 * int64_t(kChunk), stall_to = stall_from + 20 * int64_t(kChunk);
+	const int64_t burst = 15 * int64_t(kChunk);
+	for (int pattern = 0; pattern < 2; pattern++) {
+		INFO((pattern == 0 ? "one 200 ms stall" : "bursts of 150 ms"));
+		Ring r(route.size() + kChunk, false);
+		for (size_t pos = 0; pos + kChunk <= route.size(); pos += kChunk) {
+			int64_t arrival = int64_t(pos + kChunk);
+			if (pattern == 0 && arrival > stall_from && arrival <= stall_to)
+				arrival = stall_to;
+			if (pattern == 1)
+				arrival = (arrival + burst - 1) / burst * burst;
+			r.send(route, pos, kChunk, at_frame(arrival - int64_t(kChunk)));
+		}
+		const std::vector<float> input(r.samples.begin(), r.samples.end());
+		const InputResult res = analyse(played, input, int(kRate));
+		CHECK(res.cls == InputClass::Hears);
+		CHECK(res.gain_db == doctest::Approx(0.0).epsilon(0.5));
+	}
+}
+
+TEST_CASE("R58 listener_tells_where_its_first_sound_landed")
+{
+	// The check needs to know whether a copy it made was heard from the start: where the first chunk landed.
+	const std::vector<float> src = ramp(10 * kChunk);
+	Ring r(20 * kChunk);
+	r.send(src, 0, kChunk, at_frame(int64_t(3 * kChunk)));
+	CHECK(r.first == 3 * kChunk);
+	r.send(src, kChunk, kChunk, at_frame(int64_t(4 * kChunk)));
+	CHECK(r.first == 3 * kChunk);
+	Ring q(20 * kChunk);
+	q.send(src, 0, kChunk, at_frame(-int64_t(kChunk) / 2)); // half before the check's start
+	CHECK(q.first == 0);
 }

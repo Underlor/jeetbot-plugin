@@ -195,3 +195,16 @@ std::string endpoint_of_capture_id(const std::string &device_id)
 	return device_id;
 }
 #endif
+
+bool device_timed_capture(obs_source_t *capture)
+{
+	const char *kind = obs_source_get_id(capture);
+	if (!kind || std::strncmp(kind, "wasapi_", 7) != 0)
+		return false;
+	if (std::strcmp(kind, "wasapi_process_output_capture") == 0)
+		return true;
+	obs_data_t *settings = obs_source_get_settings(capture); // with the kind's defaults
+	const bool on = obs_data_get_bool(settings, "use_device_timing");
+	obs_data_release(settings);
+	return on;
+}

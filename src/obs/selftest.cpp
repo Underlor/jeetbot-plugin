@@ -200,6 +200,7 @@ void SelfTest::gather_inputs()
 			t.uuid = uuid;
 			t.name = obs_source_get_name(src) ? obs_source_get_name(src) : "";
 			t.output_device = output_device;
+			t.device_timed = device_timed_capture(src);
 			// an application capture hears its application, never a device: silent is its answer, filters or not
 			const bool app_capture = (obs_source_get_output_flags(src) & OBS_SOURCE_DO_NOT_SELF_MONITOR) &&
 						 !output_device;
@@ -238,6 +239,7 @@ void SelfTest::add_probes(const std::vector<jbm::Endpoint> &ears)
 		Target t;
 		t.probe = probe;
 		t.address = reinterpret_cast<uintptr_t>(probe);
+		t.device_timed = device_timed_capture(probe);
 		t.name = e.name;
 		t.endpoint = e;
 		targets_.push_back(std::move(t));
@@ -324,7 +326,7 @@ bool SelfTest::begin(const char *what)
 	for (Target &t : targets_) {
 		t.storage.assign(capacity, 0.0f);
 		t.l = std::make_unique<Listener>();
-		t.l->buf = {t.storage.data(), capacity, rate_, base_ns_};
+		t.l->buf = {t.storage.data(), capacity, rate_, base_ns_, t.device_timed};
 		t.l->channels = channels_;
 		if (t.probe) {
 			obs_source_add_audio_capture_callback(t.probe, listen_cb, t.l.get());
