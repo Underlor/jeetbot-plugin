@@ -289,7 +289,7 @@ bool SelfTest::chime(std::function<void(bool)> done)
 	return begin("chime");
 }
 
-// RA1 (c): probe twin, its level, active, monitored, and only then the callbacks.
+// In this order: probe twin, its level, active, monitored, and only then the callbacks.
 bool SelfTest::begin(const char *what)
 {
 	obs_audio_info oai;

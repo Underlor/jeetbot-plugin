@@ -290,9 +290,9 @@ def test_dedup_slot_untouched(bench):
 
 
 def test_check_input_removed_mid_test(bench):
-    """RA1 for the listeners: an input removed while the marker plays - through RemoveInput, or by removing its only
-    scene item, which destroys it without a remove signal - drops out of the result; 20 rounds, nothing crashes and
-    every probe twin is released."""
+    """The listeners' teardown: an input removed while the marker plays - through RemoveInput, or by removing its
+    only scene item, which destroys it without a remove signal - drops out of the result; 20 rounds, nothing crashes
+    and every probe twin is released."""
     rnd = random.Random(3)
     for i in range(20):
         name = f"cap{i}"
@@ -326,7 +326,7 @@ def _switch_mid_check(bench, plugin):
 
 
 def test_check_collection_switch_mid_test(bench):
-    """RA1: a scene collection switch while the marker plays stops the check before the sources go; OBS exits
+    """A scene collection switch while the marker plays stops the check before the sources go; OBS exits
     cleanly afterwards with the leaks of the same switch without the plugin (OBS leaks on a switch by itself)."""
     bench.stop_obs()
     bench.reset_config()
@@ -346,7 +346,7 @@ def test_check_collection_switch_mid_test(bench):
 
 
 def test_check_exit_mid_test(bench):
-    """RA1: OBS quit while the marker plays: the check stops, everything is released, OBS exits cleanly."""
+    """OBS quit while the marker plays: the check stops, everything is released, OBS exits cleanly."""
     add_capture(bench, None, "cap", "pulse_output_capture", "mon.monitor")
     _start_and_wait_marker(bench)
     assert bench.stop_obs() == 0
