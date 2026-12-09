@@ -33,9 +33,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 namespace {
 
-constexpr float kPreRollSeconds = 0.5f; // the backgrounds are measured over this before the marker
-constexpr float kRingSeconds = 4.5f;    // pre-roll, marker and tail, with room for late callbacks
-constexpr float kSlackSeconds = 0.25f;  // waited after the tail: a source delivers its audio a little after its stamp
+constexpr float kPreRollSeconds = 0.5f;  // the backgrounds are measured over this before the marker
+constexpr float kCopyWaitSeconds = 1.5f; // the longest the marker waits for a copy to send its first sound
+constexpr float kRingSeconds = 6.0f;     // pre-roll, the wait for copies, marker and tail, with room for late callbacks
+constexpr float kSlackSeconds = 0.25f;   // waited after the tail: a source delivers its audio a little after its stamp
 constexpr size_t kChunkFrames = 1024;
 constexpr float kFadeSeconds = 0.01f;       // the fade-out written when the test stops early
 constexpr uint64_t kAheadNs = 100000000;    // stamped ahead like the twin's chunks (tap_cb.cpp)
@@ -175,7 +176,9 @@ SelfTest::~SelfTest()
 }
 
 // The capture set: public inputs that record a device (capture_input_key). A device capture with an audio filter is
-// listened to through a copy without its filters, when one can be made (filterless_copy).
+// listened to after its filters, as always, and also before them through a copy, when one can be made
+// (filterless_copy): a gate or a suppressor can keep the quiet test sound out that real sound gets through, and a
+// gain can lift a route the copy finds too weak. The worse of the two answers.
 void SelfTest::gather_inputs()
 {
 	std::vector<std::string> uuids;
@@ -211,7 +214,8 @@ void SelfTest::gather_inputs()
 				t.copied = t.probe != nullptr;
 				jb_log(LOG_INFO,
 				       t.copied
-					       ? "check: \"%s\" has audio filters: measured through a copy without them"
+					       ? "check: \"%s\" has audio filters: measured after them and, through a copy, "
+						 "before them"
 					       : "check: \"%s\" has audio filters and no copy: a silent result does not count",
 				       t.name.c_str());
 			}
@@ -323,17 +327,27 @@ bool SelfTest::begin(const char *what)
 
 	const size_t capacity = size_t(kRingSeconds * float(rate_));
 	base_ns_ = os_gettime_ns();
+	const auto listener = [&](std::vector<float> &storage, bool device_timed) {
+		storage.assign(capacity, 0.0f);
+		auto l = std::make_unique<Listener>();
+		l->buf = {storage.data(), capacity, rate_, base_ns_, device_timed};
+		l->channels = channels_;
+		return l;
+	};
 	for (Target &t : targets_) {
-		t.storage.assign(capacity, 0.0f);
-		t.l = std::make_unique<Listener>();
-		t.l->buf = {t.storage.data(), capacity, rate_, base_ns_, t.device_timed};
-		t.l->channels = channels_;
-		if (t.probe) {
+		t.l = listener(t.storage, t.device_timed);
+		if (t.uuid.empty()) { // an ears probe
 			obs_source_add_audio_capture_callback(t.probe, listen_cb, t.l.get());
 			continue;
 		}
+		if (t.copied) {
+			t.cl = listener(t.copy_storage, t.device_timed);
+			if (!bench_flag("check_copy_unheard")) // a test interface switch: a copy that never sends
+				obs_source_add_audio_capture_callback(t.probe, listen_cb, t.cl.get());
+		}
 		obs_source_t *src = obs_get_source_by_uuid(t.uuid.c_str());
-		if (src && !obs_source_removed(src)) {
+		// a filtered input is the object its copy was made from, or it is not tested
+		if (src && !obs_source_removed(src) && (!t.address || reinterpret_cast<uintptr_t>(src) == t.address)) {
 			t.address = reinterpret_cast<uintptr_t>(src);
 			obs_source_add_audio_capture_callback(src, listen_cb, t.l.get());
 		} else {
@@ -385,7 +399,7 @@ void SelfTest::teardown()
 			continue;
 		obs_source_t *src = obs_get_source_by_uuid(t.uuid.c_str());
 		const bool same = src && reinterpret_cast<uintptr_t>(src) == t.address;
-		if (same && !t.copied) // a copy's input was not listened to itself
+		if (same)
 			obs_source_remove_audio_capture_callback(src, listen_cb, t.l.get());
 		// Not found, or another object under the uuid: the one we listened to is inside obs_source_destroy,
 		// which has emptied its callback list already. Either way, or removed meanwhile, it is not tested.
@@ -396,8 +410,8 @@ void SelfTest::teardown()
 	for (Target &t : targets_) {
 		if (!t.probe)
 			continue;
-		if (t.l)
-			obs_source_remove_audio_capture_callback(t.probe, listen_cb, t.l.get());
+		if (Listener *l = t.uuid.empty() ? t.l.get() : t.cl.get())
+			obs_source_remove_audio_capture_callback(t.probe, listen_cb, l);
 		close_capture(t.probe);
 		obs_source_release(t.probe);
 		t.probe = nullptr;
@@ -513,7 +527,7 @@ void SelfTest::work(uint64_t gen)
 		marker_db_ = jbm::kMarkerCapDb;
 		marker_ = jbm::make_marker(seed_, int(rate_), jbm::kChimeSeconds);
 	} else {
-		ok = sleep_until(base_ns_ + uint64_t(kPreRollSeconds * 1e9f));
+		ok = sleep_until(base_ns_ + uint64_t(kPreRollSeconds * 1e9f)) && wait_for_copies();
 		const size_t pre = size_t(kPreRollSeconds * float(rate_));
 		std::vector<float> backgrounds;
 		for (const Target &t : targets_) {
@@ -549,31 +563,106 @@ void SelfTest::work(uint64_t gen)
 		if (stop_)
 			return;
 	}
-	const size_t want = marker_.size() + size_t(jbm::kMaxLagSeconds * float(rate_));
 	std::vector<float> input;
 	for (Target &t : targets_) {
 		if (t.gone || !t.l)
 			continue;
+		// An input that sent nothing is silent: a loopback sends nothing while its device is.
 		const size_t n = t.l->written.load(std::memory_order_acquire);
-		// An input that sent nothing is silent: a loopback sends nothing while its device is. A copy of ours
-		// that sent nothing up to the marker has not worked, and its input was not heard at all.
-		if (t.copied && n <= marker_at_) {
-			t.untested = "its copy without filters sent no sound";
-			continue;
-		}
-		if (!t.uuid.empty() && n == 0 && t.l->delivered.load(std::memory_order_relaxed)) {
+		const bool delivered = t.l->delivered.load(std::memory_order_relaxed);
+		if (!t.uuid.empty() && n == 0 && delivered) {
 			t.untested = "its sound came stamped outside the check";
 			continue;
 		}
-		input.assign(want, 0.0f);
-		if (n > marker_at_)
-			std::copy(t.storage.begin() + long(marker_at_),
-				  t.storage.begin() + long(std::min(n, marker_at_ + want)), input.begin());
-		t.r = jbm::analyse(marker_, input, int(rate_));
-		if (!t.uuid.empty() && t.filtered && !t.copied && t.r.cls == jbm::InputClass::Silent)
-			t.untested = "its filters let nothing through"; // a gate can be closed for the test sound alone
+		t.r = hear(t.storage, n, input);
+		if (t.uuid.empty() || !t.filtered)
+			continue;
+		if (!t.copied) {
+			if (t.r.cls == jbm::InputClass::Silent &&
+			    delivered) { // a gate can be closed for the test sound alone
+				t.untested = "its filters let nothing through";
+				t.untested_filter = true;
+			}
+			continue;
+		}
+		hear_before_filters(t, input);
 	}
 	ui_.post([this, gen] { on_analysed(gen); });
+}
+
+// Worker. A copy opens its device anew and can take a while to send its first sound: the marker waits, up to
+// kCopyWaitSeconds, for every copy whose input already sends. False when the check stops meanwhile.
+bool SelfTest::wait_for_copies()
+{
+	const uint64_t until = os_gettime_ns() + uint64_t(kCopyWaitSeconds * 1e9f);
+	for (;;) {
+		bool waiting = false;
+		for (const Target &t : targets_)
+			if (t.cl && t.cl->written.load(std::memory_order_acquire) == 0 &&
+			    t.l->written.load(std::memory_order_acquire) > 0)
+				waiting = true;
+		if (!waiting || os_gettime_ns() >= until)
+			return true;
+		if (!sleep_until(os_gettime_ns() + kSleepStepNs))
+			return false;
+	}
+}
+
+// Worker. What a listener's first `n` frames hold of the marker; `input` is scratch.
+jbm::InputResult SelfTest::hear(const std::vector<float> &storage, size_t n, std::vector<float> &input) const
+{
+	const size_t want = marker_.size() + size_t(jbm::kMaxLagSeconds * float(rate_));
+	input.assign(want, 0.0f);
+	if (n > marker_at_)
+		std::copy(storage.begin() + long(marker_at_), storage.begin() + long(std::min(n, marker_at_ + want)),
+			  input.begin());
+	return jbm::analyse(marker_, input, int(rate_));
+}
+
+namespace {
+int how_bad(jbm::InputClass c)
+{
+	switch (c) {
+	case jbm::InputClass::Hears:
+		return 3;
+	case jbm::InputClass::Noisy:
+		return 2;
+	case jbm::InputClass::Clean:
+		return 1;
+	case jbm::InputClass::Silent:
+		return 0;
+	}
+	return 0;
+}
+} // namespace
+
+// Worker. A filtered input with a copy: the copy answers for what a gate or a suppressor keeps out, the input itself
+// for what a gain lifts; the worse answer counts (on_captured). Neither sending anything is an idle device, silent like any other.
+// A copy that sent nothing, or began after the marker and after its input did (a device that failed to open at
+// first), heard only part of it: the input stays untested, unless what it heard itself already says it hears the
+// device or is too loud to tell.
+void SelfTest::hear_before_filters(Target &t, std::vector<float> &input) const
+{
+	const Listener &l = *t.l, &c = *t.cl;
+	const bool delivered = l.delivered.load(std::memory_order_relaxed);
+	if (!delivered && !c.delivered.load(std::memory_order_relaxed))
+		return;
+	const size_t cn = c.written.load(std::memory_order_acquire);
+	const size_t began = c.first.load(std::memory_order_relaxed);
+	const size_t input_began = l.written.load(std::memory_order_acquire) ? l.first.load(std::memory_order_relaxed)
+									     : SIZE_MAX;
+	const size_t slack = rate_ / 10; // two copies of one device start within this of each other
+	const bool late = began > marker_at_ && (input_began == SIZE_MAX || began > input_began + slack);
+	if (cn == 0 || late) {
+		if (t.r.cls == jbm::InputClass::Hears || t.r.cls == jbm::InputClass::Noisy)
+			return;
+		t.untested = cn == 0 ? "its copy without filters sent no sound"
+				     : "its copy without filters began after the test sound";
+		t.untested_filter = true;
+		return;
+	}
+	t.before_filters = hear(t.copy_storage, cn, input);
+	t.heard_before_filters = true;
 }
 
 void SelfTest::on_captured(uint64_t gen)
@@ -634,12 +723,20 @@ void SelfTest::on_analysed(uint64_t gen)
 		if (t.gone || !t.l)
 			continue;
 		if (!t.uuid.empty() && t.untested) {
-			out.untested.push_back({t.key, t.name, t.untested});
+			out.untested.push_back({t.key, t.name, t.untested, t.untested_filter});
 		} else if (!t.uuid.empty()) {
-			out.inputs.push_back({t.key, t.name, t.r, t.output_device});
-			if (t.r.cls == jbm::InputClass::Hears)
+			TestedInput in{t.key, t.name, t.r, t.output_device};
+			if (t.heard_before_filters) {
+				in.copied = true;
+				in.after_filters = t.r;
+				in.before_filters = t.before_filters;
+				if (how_bad(t.before_filters.cls) > how_bad(t.r.cls))
+					in.r = t.before_filters;
+			}
+			out.inputs.push_back(in);
+			if (in.r.cls == jbm::InputClass::Hears)
 				out.verdict = CheckVerdict::Leak;
-			else if (t.r.cls == jbm::InputClass::Noisy && out.verdict == CheckVerdict::Clean)
+			else if (in.r.cls == jbm::InputClass::Noisy && out.verdict == CheckVerdict::Clean)
 				out.verdict = CheckVerdict::Noisy;
 		} else {
 			out.ears.push_back({t.endpoint, t.r});
@@ -655,10 +752,15 @@ void SelfTest::on_analysed(uint64_t gen)
 // The log lines of one test: they are the whole report of a setup.
 void SelfTest::report(CheckOutcome &out)
 {
-	for (const TestedInput &in : out.inputs)
+	for (const TestedInput &in : out.inputs) {
 		jb_log(LOG_INFO, "check input \"%s\" (%s) dev=%s -> %s gain=%.1f lag_ms=%d snr=%.1f", in.name.c_str(),
 		       in.key.kind.c_str(), in.key.device_or_window.c_str(), class_name(in.r.cls), double(in.r.gain_db),
 		       int(std::lround(in.r.lag_ms)), double(in.r.ratio_db));
+		if (in.copied)
+			jb_log(LOG_INFO, "check input \"%s\": after its filters %s gain=%.1f, before them %s gain=%.1f",
+			       in.name.c_str(), class_name(in.after_filters.cls), double(in.after_filters.gain_db),
+			       class_name(in.before_filters.cls), double(in.before_filters.gain_db));
+	}
 	for (const UntestedInput &in : out.untested)
 		jb_log(LOG_INFO, "check input \"%s\" (%s) dev=%s -> untested: %s", in.name.c_str(), in.key.kind.c_str(),
 		       in.key.device_or_window.c_str(), in.why);

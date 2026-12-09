@@ -29,6 +29,8 @@ bool bench_ignore_conflict();
 void bench_pause(const char *point);
 // Sets the sleep for a point; false when the point is unknown.
 bool bench_set_pause(const char *point, int ms);
+// Whether a point is set above 0: a switch rather than a sleep.
+bool bench_flag(const char *point);
 
 #else
 
@@ -37,5 +39,9 @@ inline bool bench_ignore_conflict()
 	return false;
 }
 inline void bench_pause(const char *) {}
+inline bool bench_flag(const char *)
+{
+	return false;
+}
 
 #endif

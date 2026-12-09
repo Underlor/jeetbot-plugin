@@ -38,12 +38,13 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 // record every input that can hear a device, and the recordings tell which ones heard it.
 
 // What one listener callback writes to. Filled on T-UI before the callback is added and only read afterwards, except
-// for `written` and `delivered`, which the callback alone sets. Where a chunk goes: core/listen.hpp.
+// for `written`, `first` and `delivered`, which the callback alone sets. Where a chunk goes: core/listen.hpp.
 struct Listener {
 	jbm::ListenBuffer buf;
-	size_t channels = 0;                // of the mix
-	std::atomic<size_t> written{0};     // frames below it are final
-	std::atomic<bool> delivered{false}; // a chunk came, whether or not it could be placed
+	size_t channels = 0;                 // of the mix
+	std::atomic<size_t> written{0};      // frames below it are final
+	std::atomic<size_t> first{SIZE_MAX}; // where its first sound landed; published with `written`
+	std::atomic<bool> delivered{false};  // a chunk came, whether or not it could be placed
 };
 
 // The capture callback of every listened input and ears probe; `listener` is the Listener it was added with.
@@ -60,14 +61,19 @@ const char *verdict_name(CheckVerdict);
 struct TestedInput {
 	jbm::InputKey key;
 	std::string name;
-	jbm::InputResult r;
-	bool output_device = false; // as capture_input_key says
+	jbm::InputResult r;              // what counts: with a copy, the worse of the two below
+	bool output_device = false;      // as capture_input_key says
+	bool copied = false;             // also heard before its filters, through a copy
+	jbm::InputResult after_filters;  // copied: what the input heard
+	jbm::InputResult before_filters; // copied: what the copy heard
 };
-// An input the check listened to without an answer: it keeps no result, so the line still asks for a check.
+// An input the check listened to without an answer: it keeps no result, so the line still asks for a check and says
+// why (R59).
 struct UntestedInput {
 	jbm::InputKey key;
 	std::string name;
-	const char *why = "";
+	const char *why = ""; // for the log
+	bool filter = false;  // its filters stood in the way: switched off for a check, it can be checked
 };
 struct EarsResult {
 	jbm::Endpoint endpoint;
@@ -113,22 +119,26 @@ public:
 private:
 	enum class Phase { Idle, Playing, Analysing };
 	struct Target {
-		std::unique_ptr<Listener> l;
+		std::unique_ptr<Listener> l; // the input itself, after its filters, or the ears probe
 		std::vector<float> storage;
-		std::string uuid;      // a public input; "" for an ears probe
-		uintptr_t address = 0; // the public input; never dereferenced
-		obs_source_t *probe =
-			nullptr; // an ears probe, or the copy an input is listened to through: our reference
+		std::unique_ptr<Listener> cl; // copied: the copy without filters
+		std::vector<float> copy_storage;
+		std::string uuid;              // a public input; "" for an ears probe
+		uintptr_t address = 0;         // the public input; never dereferenced
+		obs_source_t *probe = nullptr; // an ears probe, or the input's copy without filters: our reference
 		jbm::InputKey key;
 		std::string name;
-		jbm::Endpoint endpoint;         // of an ears probe
-		bool output_device = false;     // as capture_input_key says
-		bool device_timed = false;      // as device_timed_capture says
-		bool filtered = false;          // the input has an enabled audio filter
-		bool copied = false;            // listened to through a copy without its filters (probe)
-		bool gone = false;              // removed during the test, or never listened to: not tested
-		jbm::InputResult r;             // the worker's, after the analysis
-		const char *untested = nullptr; // the worker's: why its result does not count
+		jbm::Endpoint endpoint;            // of an ears probe
+		bool output_device = false;        // as capture_input_key says
+		bool device_timed = false;         // as device_timed_capture says
+		bool filtered = false;             // the input has an enabled audio filter
+		bool copied = false;               // also listened to through a copy without its filters (probe)
+		bool gone = false;                 // removed during the test, or never listened to: not tested
+		jbm::InputResult r;                // the worker's, after the analysis
+		jbm::InputResult before_filters;   // the worker's: what the copy heard
+		bool heard_before_filters = false; // the worker's: before_filters is an answer
+		const char *untested = nullptr;    // the worker's: why its result does not count
+		bool untested_filter = false;      // the worker's: its filters stood in the way
 	};
 
 	void gather_inputs();
@@ -139,6 +149,9 @@ private:
 	void join();
 
 	void work(uint64_t gen);
+	bool wait_for_copies();
+	jbm::InputResult hear(const std::vector<float> &storage, size_t n, std::vector<float> &input) const;
+	void hear_before_filters(Target &t, std::vector<float> &input) const;
 	bool sleep_until(uint64_t ns);
 	bool play(const std::vector<float> &samples);
 	void send_chunk(const float *mono, size_t frames);

@@ -20,8 +20,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 // The routing check's capture callback. Same gates as tap_cb.cpp, stricter: it reads the audio it is given and the
 // listener's fields and calls nothing but the placement of core/listen.hpp, which neither waits nor allocates.
-// The release store publishes the frames to the worker, which reads only below the index; `delivered` tells it that
-// the input sent something at all, placed or not.
+// The release store publishes the frames, and where the first of them landed, to the worker, which reads only below
+// the index; `delivered` tells it that the input sent something at all, placed or not.
 void listen_cb(void *param, obs_source_t *, const audio_data *ad, bool)
 {
 	Listener *l = static_cast<Listener *>(param);
@@ -35,7 +35,11 @@ void listen_cb(void *param, obs_source_t *, const audio_data *ad, bool)
 		planes[c] = reinterpret_cast<const float *>(ad->data[c]);
 
 	const size_t written = l->written.load(std::memory_order_relaxed); // the only writer
-	const size_t end = jbm::listen_place(l->buf, written, ad->timestamp, planes, channels, ad->frames);
-	if (end != written)
-		l->written.store(end, std::memory_order_release);
+	size_t first = SIZE_MAX;
+	const size_t end = jbm::listen_place(l->buf, written, ad->timestamp, planes, channels, ad->frames, &first);
+	if (end == written)
+		return;
+	if (written == 0)
+		l->first.store(first, std::memory_order_relaxed);
+	l->written.store(end, std::memory_order_release);
 }

@@ -95,7 +95,8 @@ def test_check_gated_input_hears(bench):
         bench.ws.create_source_filter("streammic", "gate", "noise_gate_filter", {})
         assert run_check_settled(bench)[3] == "leak"
         assert inputs()["streammic"][0] == "hears"
-        assert log_lines(r'check: "streammic" has audio filters: measured through a copy without them')
+        assert log_lines(r'check: "streammic" has audio filters: measured after them and, through a copy, before them')
+        assert log_lines(r'check input "streammic": after its filters silent gain=\S+, before them hears')
         assert log_count("probe twin released") == log_count("probe twin created")
 
         monitor_on(bench, "Monitor2", "mon2")
@@ -170,6 +171,34 @@ def test_check_drops_results_of_removed_inputs(bench):
         run_check(bench)
         wait_until(lambda: uuids["gone"] not in stored(), what="the removed input's result dropped")
         assert uuids["kept"] in stored()
+
+
+def test_check_gain_filter_lifts_a_bleed(bench):
+    """R58: a route 40 dB down is a negligible bleed before the filters, but a gain filter of +20 dB lifts it to
+    -20 dB in what the stream gets: the input itself hears the device, its copy does not, and the worse answer
+    counts."""
+    with mixer_setup(bench, "bleed") as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        bench.ws.create_source_filter("streammic", "gain", "gain_filter", {"db": 20.0})
+        assert run_check_settled(bench)[3] == "leak"
+        cls, gain = inputs()["streammic"]
+        assert cls == "hears" and gain == pytest.approx(-20, abs=3), (cls, gain)
+        assert log_lines(r'check input "streammic": after its filters hears gain=\S+, before them clean gain=-(3\d|4\d)')
+
+
+def test_check_filtered_input_without_sound_is_silent(bench):
+    """R58: a filtered input whose device sends nothing at all - an idle loopback on Windows, here a device that does
+    not exist - sends nothing through its copy either: silent like any input without sound, a result and a clean
+    check, never untested."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "idle", "pulse_output_capture", "nosuch.monitor")
+        bench.ws.create_source_filter("idle", "gain", "gain_filter", {"db": 0.0})
+        assert run_check(bench)[3] == "clean"
+        assert inputs()["idle"][0] == "silent"
+        assert not log_lines(r"-> untested")
+        wait_until(lambda: bench.state()["routing"] == "clean", what="the clean line")
 
 
 def test_check_negligible_bleed(bench):
