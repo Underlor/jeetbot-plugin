@@ -221,6 +221,25 @@ def test_dock_band_screenshot(bench, lang):
 
 
 @pytest.mark.parametrize("lang", ["ru-RU", "en-US"])
+def test_dock_band_untested_screenshot(bench, lang):
+    """The line of an input the last check could not hear because of its filters (R59), at 340 and 235 px; the
+    reason and what to do are in the head's tooltip."""
+    restart_in(bench, lang)
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_mixer_capture(bench, m, "Mic/Aux", "pulse_input_capture", "streammic")
+        bench.ws.create_source_filter("Mic/Aux", "gate", "noise_gate_filter", {})
+        assert bench.pause("check_copy_unheard", 1) == {"ok": True}  # a copy that never sends
+        try:
+            run_check(bench)
+        finally:
+            bench.pause("check_copy_unheard", 0)
+        wait_until(lambda: bench.state()["untested_input"] == "Mic/Aux", what="the reason on the line")
+        routing_shot(bench, "unchecked", lang, "untested-filter")
+        routing_shot(bench, "unchecked", lang, "untested-filter-narrow", 235, 400)
+
+
+@pytest.mark.parametrize("lang", ["ru-RU", "en-US"])
 def test_dock_band_more_screenshot(bench, lang):
     """The band where "Enable" has nowhere to go (R61) and an input too loud to check (R59), at 340 and 235 px, and
     the question about a device with no measured proof (R63): "Play signal", then "Yes" and "No" disabled while it

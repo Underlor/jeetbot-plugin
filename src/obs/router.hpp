@@ -102,6 +102,8 @@ private:
 	void write_profile(const jbm::Candidate &c);
 	void restore();
 	void drop_stale_record();
+	void note_untested(const CheckOutcome &o);
+	void untested_line(const jbm::MonKey &mon, const std::vector<CaptureInput> &inputs, RoutingView &v) const;
 	void end(const char *result);
 	void take_baseline();
 	void take_stored_baseline();
@@ -128,6 +130,13 @@ private:
 
 	jbm::RouteRecord record_;
 	bool missing_ = false;
+	// R59: the inputs the last valid run on each device could not hear, so the line can say why.
+	struct UntestedNote {
+		jbm::MonKey mon;
+		jbm::InputKey key;
+		bool filter = false;
+	};
+	std::vector<UntestedNote> untested_;
 	uint64_t last_tick_ns_ = 0;
 
 	// R60: the hint. The inputs and device as they were after loading or the last check; a change from them shows it.

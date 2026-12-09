@@ -48,6 +48,8 @@ struct RoutingView {
 	std::string ask_device;        // asking: the device the question is about
 	std::string route_device;      // routed or missing: the device monitoring was moved to
 	std::string noisy_input;       // noisy: the input too loud to check (R59)
+	std::string untested_input;    // unchecked: an input the last check could not hear, with why (R59)
+	bool untested_filter = false;  // its filters stood in the way; otherwise its sound came at the wrong time
 	bool stock_note = false;       // routed while sources use OBS's own monitoring (R65)
 };
 bool operator==(const RoutingView &a, const RoutingView &b);

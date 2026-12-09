@@ -316,9 +316,23 @@ Spec spec_of(const RoutingView &v, const QString &device)
 	Spec s;
 	switch (v.line) {
 	case L::Unchecked:
-		set_head(s, "Band.Unchecked");
 		s.btn[0] = {BandAct::CheckSetup, "Band.CheckSetup", !live, true};
-		set_hint(s, "Band.Sound8");
+		if (v.untested_input.empty()) {
+			set_head(s, "Band.Unchecked");
+			set_hint(s, "Band.Sound8");
+			break;
+		}
+		{ // R59: the last check could not hear this input; the head names it and the tooltip says what to do
+			const QString name = QString::fromStdString(v.untested_input);
+			const std::string why = v.untested_filter ? "Band.UntestedFilter" : "Band.UntestedTime";
+			set_head(s, why.c_str());
+			s.head = s.head.arg(name);
+			s.head_tip = jb_tr((why + ".Tip").c_str()).arg(name);
+			if (v.untested_filter)
+				set_note_and_sound(s, "Band.UntestedFilterHint", "Band.Sound8");
+			else
+				set_hint(s, "Band.Sound8");
+		}
 		break;
 	case L::Hint:
 		s.icon = IconKind::Refresh;
@@ -422,7 +436,8 @@ Spec spec_of(const RoutingView &v, const QString &device)
 	}
 	// a moved setup under a line that asks for a check still says where monitoring was moved to
 	if (!v.route_device.empty() && s.info.isEmpty() && v.line != L::Missing)
-		s.head_tip = s.head + "\n" + jb_tr("Band.HeardIn") + QString::fromStdString(v.route_device);
+		s.head_tip = (s.head_tip.isEmpty() ? s.head : s.head_tip) + "\n" + jb_tr("Band.HeardIn") +
+			     QString::fromStdString(v.route_device);
 	return s;
 }
 

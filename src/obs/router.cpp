@@ -28,11 +28,19 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs/log.hpp"
 #include "obs/outputs.hpp"
 
+#include <algorithm>
+
 namespace {
 
 constexpr uint64_t kTickNs = 2000000000ull;
 constexpr uint64_t kSettleNs =
 	3000000000ull; // after loading, before the inputs count as the setup the hint compares to
+
+// A run that listened to inputs and heard none of them answers nothing: no baseline, no "checked" (R59, R60).
+bool answered(const CheckOutcome &o)
+{
+	return !o.inputs.empty() || o.untested.empty();
+}
 
 const char *output_text(jbm::OutputKind k)
 {
@@ -269,7 +277,7 @@ std::string Router::check()
 	set_step(Step::Checking);
 	if (!test_.start({"button", {}}, [this](const CheckOutcome &o) {
 		    store(o);
-		    if (o.verdict != CheckVerdict::Aborted && o.verdict != CheckVerdict::Untestable)
+		    if (o.verdict != CheckVerdict::Aborted && o.verdict != CheckVerdict::Untestable && answered(o))
 			    take_baseline();
 		    set_step(Step::Idle);
 	    })) {
@@ -286,7 +294,9 @@ void Router::store(const CheckOutcome &o)
 {
 	if (o.verdict == CheckVerdict::Aborted || o.verdict == CheckVerdict::Untestable)
 		return;
-	checked_since_start_ = true;
+	note_untested(o);
+	if (answered(o)) // a run that heard none of the inputs it listened to answers nothing the hint asks about
+		checked_since_start_ = true;
 	const std::string collection = current_collection_name();
 	const size_t before = results_.to_list().size();
 	results_.prune(collection, input_uuids());
@@ -305,6 +315,32 @@ void Router::store(const CheckOutcome &o)
 	// R14, R31, R58: the leak set follows the results at the next pass
 	controller_.conflict_watch().set_results(results_);
 	ui_.post_reconcile_all();
+}
+
+// R59: what the line says about an input with no result comes from the last run on the device that listened to it.
+void Router::note_untested(const CheckOutcome &o)
+{
+	untested_.erase(std::remove_if(untested_.begin(), untested_.end(),
+				       [&](const UntestedNote &n) { return n.mon == o.mon; }),
+			untested_.end());
+	for (const UntestedInput &in : o.untested)
+		untested_.push_back({o.mon, in.key, in.filter});
+}
+
+// R59: the first input without a result that the last run could not hear names the reason on the line.
+void Router::untested_line(const jbm::MonKey &mon, const std::vector<CaptureInput> &inputs, RoutingView &v) const
+{
+	for (const CaptureInput &c : inputs) {
+		if (results_.find(mon, c.key))
+			continue;
+		for (const UntestedNote &n : untested_) {
+			if (n.mon == mon && n.key == c.key) {
+				v.untested_input = c.name;
+				v.untested_filter = n.filter;
+				return;
+			}
+		}
+	}
 }
 
 std::string Router::route()
@@ -727,6 +763,8 @@ RoutingView Router::view(const RoutingInputs &in)
 	f.recheck = recheck_;
 
 	v.line = jbm::routing_line(f);
+	if (v.line == jbm::RoutingLine::Unchecked)
+		untested_line(w.mon(), inputs, v);
 	if (v.line != jbm::RoutingLine::Recheck && v.line != jbm::RoutingLine::Clean)
 		recheck_ = false;
 	v.can_route = f.can_route;

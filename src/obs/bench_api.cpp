@@ -161,6 +161,8 @@ void get_state(obs_data_t *, obs_data_t *response, void *)
 	obs_data_set_bool(response, "routed", rv.routed);
 	obs_data_set_string(response, "route_device", rv.route_device.c_str());
 	obs_data_set_string(response, "noisy_input", rv.noisy_input.c_str());
+	obs_data_set_string(response, "untested_input", rv.untested_input.c_str());
+	obs_data_set_bool(response, "untested_filter", rv.untested_filter);
 	obs_data_set_bool(response, "stock_note", rv.stock_note);
 
 	OBSDataArrayAutoRelease sources = obs_data_array_create();

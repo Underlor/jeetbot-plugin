@@ -201,6 +201,28 @@ def test_check_filtered_input_without_sound_is_silent(bench):
         wait_until(lambda: bench.state()["routing"] == "clean", what="the clean line")
 
 
+def test_check_copy_unheard_says_why_untested(bench):
+    """R58, R59: a gated microphone whose copy sends nothing (a test interface switch stands for a device that does
+    not open a second time) while the gate stays closed for the test sound: untested, the check counts nothing, and
+    the line names the input and says that its filters stood in the way. Once the copy works, the input has a result
+    and the reason goes."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        bench.ws.create_source_filter("streammic", "gate", "noise_gate_filter", {})
+        assert bench.pause("check_copy_unheard", 1) == {"ok": True}
+        try:
+            run_check(bench)
+        finally:
+            bench.pause("check_copy_unheard", 0)
+        assert log_lines(r'check input "streammic" \(pulse_input_capture\) dev=streammic -> untested: its copy without '
+                         r"filters sent no sound")
+        wait_until(lambda: bench.state()["routing"] == "unchecked", what="the line that asks for a check")
+        assert bench.state()["untested_input"] == "streammic" and bench.state()["untested_filter"]
+        assert run_check(bench)[3] == "leak"
+        wait_until(lambda: bench.state()["untested_input"] == "", what="no reason once it has a result")
+
+
 def test_check_negligible_bleed(bench):
     """R58: a route 40 dB down is a negligible bleed: clean, and its gain is in the log."""
     with mixer_setup(bench, "bleed") as m:
