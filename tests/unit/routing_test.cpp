@@ -213,6 +213,12 @@ TEST_CASE("R56 R58 result_store_drops_other_results_before_a_hears")
 		h.put({kMon, InputKey{"uuid-" + std::to_string(i), "k", "d", ""}, InputClass::Hears, "Main"});
 	CHECK(h.to_list().size() == ResultStore::kMax);
 	CHECK(h.find(kMon, InputKey{"uuid-0", "k", "d", ""}) == nullptr);
+	// a clean result put into a store of Hears stays: the oldest Hears makes room, never what was just stored
+	h.put({kMon, kMic, InputClass::Clean, "Main"});
+	CHECK(h.to_list().size() == ResultStore::kMax);
+	REQUIRE(h.find(kMon, kMic) != nullptr);
+	CHECK(h.find(kMon, kMic)->cls == InputClass::Clean);
+	CHECK(h.find(kMon, InputKey{"uuid-1", "k", "d", ""}) == nullptr);
 }
 
 TEST_CASE("R56 R58 result_store_prunes_removed_inputs_of_the_open_collection_only")

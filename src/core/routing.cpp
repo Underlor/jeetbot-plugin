@@ -88,10 +88,11 @@ void ResultStore::put(const StoredResult &r)
 {
 	erase(r.mon, r.input);
 	items_.push_back(r);
-	while (items_.size() > kMax) {
-		auto victim = std::find_if(items_.begin(), items_.end(),
+	while (items_.size() > kMax) { // the oldest that does not hear, never the one just added; else the oldest
+		const auto last = items_.end() - 1;
+		auto victim = std::find_if(items_.begin(), last,
 					   [](const StoredResult &x) { return x.cls != InputClass::Hears; });
-		items_.erase(victim != items_.end() ? victim : items_.begin());
+		items_.erase(victim != last ? victim : items_.begin());
 	}
 }
 
