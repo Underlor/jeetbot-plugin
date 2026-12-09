@@ -26,10 +26,11 @@ if ( $PSVersionTable.PSVersion -lt '7.2.0' ) {
     exit 2
 }
 
-# Three files from one build, all with the same DLL:
+# Three files for users from one build, all with the same DLL and no debug symbols:
 #   <name>-<version>-windows-x64.zip            installed OBS: the folder <name> goes to %ProgramData%\obs-studio\plugins
 #   <name>-<version>-windows-x64-portable.zip   portable OBS: unpacked into the OBS folder
 #   <name>-<version>-windows-x64-setup.exe      installed OBS: writes the same folder as the first zip
+# and <name>-<version>-windows-x64-pdb.zip with <name>.pdb, the symbols of that DLL, for reading crash reports.
 # Where each OBS version looks:
 #   OBS 33, installed: plugins\<name>\<name>.dll. It also reads plugins\<name>\bin\64bit, but lists a plugin found
 #     there as "Legacy" and skips that copy when the first one is loaded.
@@ -62,9 +63,12 @@ function Package {
     $Installed = "${Release}/${Configuration}/${ProductName}"
     $Stage = [IO.Path]::GetFullPath("${Release}/stage")
 
-    $Binaries = @(Get-ChildItem -Path "${Installed}/bin/64bit" -File)
-    if ( -not ( $Binaries.Name -contains "${ProductName}.dll" ) ) {
-        throw "${ProductName}.dll is not in ${Installed}/bin/64bit"
+    $Dll = "${Installed}/bin/64bit/${ProductName}.dll"
+    $Pdb = "${Installed}/bin/64bit/${ProductName}.pdb"
+    foreach ( $File in $Dll, $Pdb ) {
+        if ( -not ( Test-Path -PathType Leaf -Path $File ) ) {
+            throw "${File} is missing"
+        }
     }
 
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue -Path @(
@@ -76,8 +80,8 @@ function Package {
     $InstalledRoot = "${Stage}/installed"
     $Plugin = "${InstalledRoot}/${ProductName}"
     New-Item -ItemType Directory -Force -Path "${Plugin}/bin/64bit" | Out-Null
-    Copy-Item -Path $Binaries.FullName -Destination $Plugin
-    Copy-Item -Path $Binaries.FullName -Destination "${Plugin}/bin/64bit"
+    Copy-Item -Path $Dll -Destination $Plugin
+    Copy-Item -Path $Dll -Destination "${Plugin}/bin/64bit"
     Copy-Item -Recurse -Path "${Installed}/data" -Destination $Plugin
 
     Log-Group "Staging ${ProductName} for portable OBS..."
@@ -87,9 +91,9 @@ function Package {
         "${PortableRoot}/obs-plugins/64bit"
         "${PortableRoot}/data/obs-plugins"
     ) | Out-Null
-    Copy-Item -Path $Binaries.FullName -Destination "${PortableRoot}/plugins/${ProductName}"
+    Copy-Item -Path $Dll -Destination "${PortableRoot}/plugins/${ProductName}"
     Copy-Item -Recurse -Path "${Installed}/data" -Destination "${PortableRoot}/plugins/${ProductName}"
-    Copy-Item -Path $Binaries.FullName -Destination "${PortableRoot}/obs-plugins/64bit"
+    Copy-Item -Path $Dll -Destination "${PortableRoot}/obs-plugins/64bit"
     Copy-Item -Recurse -Path "${Installed}/data" -Destination "${PortableRoot}/data/obs-plugins/${ProductName}"
 
     foreach ( $Root in $InstalledRoot, $PortableRoot ) {
@@ -100,6 +104,7 @@ function Package {
     Log-Group "Archiving ${ProductName}..."
     Compress-Archive -Force -CompressionLevel Optimal -Path "${InstalledRoot}/*" -DestinationPath "${Release}/${OutputName}.zip"
     Compress-Archive -Force -CompressionLevel Optimal -Path "${PortableRoot}/*" -DestinationPath "${Release}/${OutputName}-portable.zip"
+    Compress-Archive -Force -CompressionLevel Optimal -Path $Pdb -DestinationPath "${Release}/${OutputName}-pdb.zip"
 
     Log-Group "Building the installer..."
     $Iscc = (Get-Command -Name iscc.exe -ErrorAction SilentlyContinue).Source

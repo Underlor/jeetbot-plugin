@@ -3,7 +3,9 @@ Jeetbot для OBS Studio — установка                                
 
 Нужно: Windows 10 или 11 (64-бит), OBS Studio 31.1 или новее.
 
-В релизе три файла, выбери один.
+В релизе три файла для установки, выбери один. Четвёртый файл,
+jeetbot-<версия>-windows-x64-pdb.zip, — отладочные символы для разбора сбоев; для установки
+он не нужен.
 
 1. jeetbot-<версия>-windows-x64-setup.exe — установщик, для OBS Studio, установленной
    обычным способом. Закрой OBS Studio и запусти файл. Плагин ставится в папку
@@ -48,7 +50,7 @@ Windows защитила ваш компьютер»: нажми «Подроб�
   Удаляется только папка C:\ProgramData\obs-studio\plugins\jeetbot;
 - архив: удали папку C:\ProgramData\obs-studio\plugins\jeetbot;
 - портативный архив: удали в папке OBS plugins\jeetbot, data\obs-plugins\jeetbot,
-  obs-plugins\64bit\jeetbot.dll с jeetbot.pdb, а также README-install.txt и LICENSE.txt.
+  obs-plugins\64bit\jeetbot.dll, а также README-install.txt и LICENSE.txt.
 Источники, которые ты слушал со своей громкостью, после удаления в наушниках молчат: включи
 им мониторинг OBS («Расширенные свойства звука» → «Мониторинг аудио»). Стрим удаление
 не затрагивает.
@@ -59,7 +61,9 @@ Jeetbot for OBS Studio — installation
 
 Requires Windows 10 or 11 (64-bit) and OBS Studio 31.1 or newer.
 
-The release has three files; pick one.
+The release has three files to install; pick one. The fourth,
+jeetbot-<version>-windows-x64-pdb.zip, holds debug symbols for reading crash reports and is
+not needed to install.
 
 1. jeetbot-<version>-windows-x64-setup.exe — setup, for an OBS Studio installed the usual
    way. Close OBS Studio and run it. The plugin goes to
@@ -106,7 +110,7 @@ device yourself: Settings → Audio → Advanced → Monitoring Device). Then:
   folder C:\ProgramData\obs-studio\plugins\jeetbot and nothing else;
 - zip: delete the folder C:\ProgramData\obs-studio\plugins\jeetbot;
 - portable zip: in the OBS folder delete plugins\jeetbot, data\obs-plugins\jeetbot,
-  obs-plugins\64bit\jeetbot.dll with jeetbot.pdb, and README-install.txt and LICENSE.txt.
+  obs-plugins\64bit\jeetbot.dll, and README-install.txt and LICENSE.txt.
 Sources you heard at your own level are silent in your headphones afterwards: turn OBS
 monitoring on for them ("Advanced Audio Properties" → "Audio Monitoring"). The stream is
 not affected.

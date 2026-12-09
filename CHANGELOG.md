@@ -15,4 +15,4 @@ First release, a pre-release for a small group of streamers. Windows 10/11 x64, 
 - "Restart sound" reopens the monitoring device and drops any delay that built up.
 - Levels are saved in the scene collection and restored at OBS start; sources renamed, duplicated, removed and restored by undo, and scene collection switches are followed.
 
-Install: a setup for an installed OBS, a zip for an installed OBS and a zip for a portable OBS; OBS 33 lists the plugin without the "Legacy" mark.
+Install: a setup for an installed OBS, a zip for an installed OBS and a zip for a portable OBS; OBS 33 lists the plugin without the "Legacy" mark. Debug symbols come as a separate zip.

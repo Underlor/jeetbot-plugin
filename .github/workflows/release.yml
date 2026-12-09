@@ -3,7 +3,7 @@ run-name: Release ${{ github.ref_name }}
 on:
   push:
     tags: ['v*']
-  # By hand: the same build and checks, and a draft named check-<version>-<run> to look at and delete
+  # By hand: the same build and checks, and a draft pre-release named check-<version>-<run> to look at and delete
   workflow_dispatch:
 permissions:
   contents: read
@@ -57,14 +57,16 @@ jobs:
         run: |
           cd dist
           sha256sum -c SHA256SUMS
-          [ "$(ls | wc -l)" -eq 4 ] || { echo "dist holds other files than the three products and SHA256SUMS:"; ls; exit 1; }
+          [ "$(ls | wc -l)" -eq 5 ] || { echo "dist holds other files than the four products and SHA256SUMS:"; ls; exit 1; }
 
       - name: Scan the product for the test interface
         run: |
           mkdir unpacked
-          for z in dist/*.zip; do unzip -q "$z" -d "unpacked/$(basename "$z" .zip)"; done
+          for z in dist/*-x64.zip dist/*-portable.zip; do unzip -q "$z" -d "unpacked/$(basename "$z" .zip)"; done
           count=$(find unpacked -name '*.dll' | wc -l)
           if [ "$count" -ne 4 ]; then echo "expected 4 DLLs in the two zips, found $count"; exit 1; fi
+          if [ -n "$(find unpacked -name '*.pdb')" ]; then echo "a user zip holds a .pdb:"; find unpacked -name '*.pdb'; exit 1; fi
+          [ "$(unzip -Z1 dist/*-pdb.zip)" = "$(jq -r .name buildspec.json).pdb" ] || { echo "the symbols zip must hold only the .pdb"; unzip -l dist/*-pdb.zip; exit 1; }
           find unpacked -name '*.dll' -print0 | xargs -0 -r tools/scan_hooks.sh
 
       - name: Release notes
@@ -75,13 +77,18 @@ jobs:
           if ! grep -q '[^[:space:]]' notes.md; then echo "CHANGELOG.md has no entry for $VERSION"; exit 1; fi
           cat >> notes.md <<'EOF'
 
-          Which file to take, how to install and uninstall, and how to check a file against `SHA256SUMS`: `README-install.txt` in either zip, or the Install section of the README. The files are not signed.
+          Which file to take, how to install and uninstall, and how to check a file against `SHA256SUMS`: `README-install.txt` in either zip, or the Install section of the README. The files are not signed. The `-pdb.zip` holds debug symbols for reading crash reports; it is not needed to install.
           EOF
           cat notes.md
 
       - name: Create the draft release
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
           TAG: ${{ steps.name.outputs.tag }}
           TITLE: ${{ steps.name.outputs.title }}
-        run: gh release create "$TAG" dist/* --draft --prerelease --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md
+        run: |
+          # a tag makes a normal draft release; a run by hand makes a draft pre-release
+          flags=(--draft)
+          [ "$EVENT" = push ] || flags+=(--prerelease)
+          gh release create "$TAG" dist/* "${flags[@]}" --target "$GITHUB_SHA" --title "$TITLE" --notes-file notes.md

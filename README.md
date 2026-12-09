@@ -25,6 +25,9 @@ Download one file from [Releases](https://github.com/Underlor/jeetbot-plugin/rel
   with a `portable_mode.txt` in its folder: unpack it into the OBS folder, the one that holds the folders `bin` and
   `data`.
 
+The release also has `jeetbot-<version>-windows-x64-pdb.zip`, the debug symbols of the same DLL for reading crash
+reports; it is not needed to install.
+
 An OBS Studio unpacked from a zip without `portable_mode.txt` is not portable: it loads plugins from `C:\ProgramData`
 and shares its settings with an installed OBS Studio, so it takes the setup or the zip.
 
@@ -102,8 +105,8 @@ cmake --build --preset windows-x64 --config Release
 
 CI builds the Windows files in `.github/workflows/build-windows.yml` and packages them with
 `.github/scripts/Package-Windows.ps1` (the setup script is `packaging/windows/installer.iss`). A tag `v<version>`
-runs `.github/workflows/release.yml`, which builds the same files and creates a draft release with them and
-`SHA256SUMS`.
+runs `.github/workflows/release.yml`, which builds the same files and creates a draft release with them, the symbols
+zip and `SHA256SUMS`.
 
 ## Tests
 

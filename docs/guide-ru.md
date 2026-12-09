@@ -12,6 +12,8 @@
 - **Архив** `jeetbot-<версия>-windows-x64.zip` — то же без установщика. Закрой OBS и скопируй папку `jeetbot` из архива в `C:\ProgramData\obs-studio\plugins\` (если папки `plugins` нет, создай её). Папка ProgramData скрыта: вставь путь в адресную строку Проводника.
 - **Портативный архив** `jeetbot-<версия>-windows-x64-portable.zip` — для портативной OBS, то есть распакованной из архива, с файлом `portable_mode.txt` в её папке. Закрой OBS и распакуй архив в папку OBS — ту, где лежат папки `bin` и `data`.
 
+Ещё в релизе есть `jeetbot-<версия>-windows-x64-pdb.zip` — отладочные символы для разбора сбоев. Для установки он не нужен.
+
 OBS, распакованная из архива без `portable_mode.txt`, портативной не считается: она берёт плагины из `C:\ProgramData` и делит настройки с установленной OBS. Ей нужен установщик или обычный архив.
 
 В папке плагина два файла `jeetbot.dll`: OBS 33 загружает один, OBS 31.1 и 32 — другой. Оставь оба, тогда плагин найдётся и после обновления OBS.
@@ -42,7 +44,7 @@ Get-FileHash .\jeetbot-<версия>-windows-x64-setup.exe -Algorithm SHA256
 
 - установщик: Параметры Windows → Приложения → «Jeetbot for OBS Studio» → Удалить. Удаляется только папка `C:\ProgramData\obs-studio\plugins\jeetbot`;
 - архив: удали папку `C:\ProgramData\obs-studio\plugins\jeetbot`;
-- портативный архив: удали из папки OBS `plugins\jeetbot`, `data\obs-plugins\jeetbot`, файлы `jeetbot.dll` и `jeetbot.pdb` из `obs-plugins\64bit`, а также `README-install.txt` и `LICENSE.txt`.
+- портативный архив: удали из папки OBS `plugins\jeetbot`, `data\obs-plugins\jeetbot`, файл `jeetbot.dll` из `obs-plugins\64bit`, а также `README-install.txt` и `LICENSE.txt`.
 
 Что будет со звуком: источники, которые ты слушал со своей громкостью, в наушниках замолчат — плагина больше нет, а мониторинг OBS у них выключен. Чтобы слышать их снова, включи им мониторинг OBS: «Расширенные свойства звука» → «Мониторинг аудио». В стриме ничего не меняется. Так же будет, если отключить плагин в «Менеджере плагинов» или запустить OBS в безопасном режиме.
 
