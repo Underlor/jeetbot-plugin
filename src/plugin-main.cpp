@@ -41,6 +41,17 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
 
+// What OBS's plugin list shows in place of the file name.
+const char *obs_module_name(void)
+{
+	return "Jeetbot";
+}
+
+const char *obs_module_description(void)
+{
+	return obs_module_text("Plugin.Description");
+}
+
 namespace {
 
 // Destroyed in obs_module_unload: the dispatcher first, while the controller and the router that its pending calls
