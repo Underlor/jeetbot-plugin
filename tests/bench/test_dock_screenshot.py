@@ -293,8 +293,20 @@ FIT_SIZES = {"235": (235, 400), "340": (340, 280), "340-tall": (340, 600)}
 
 
 def needs_open():
-    with open(PLUGIN_CONFIG) as f:
-        return json.load(f).get("needs_open", False)
+    """Whether the plugin's config file keeps the not connected section open; False when there is no file at all. OBS
+    saves the file by renaming the old one to .bak and only then the new one, written as .tmp, into place: no file but
+    a .tmp is a save in between, and the read waits for the new file."""
+
+    def read():
+        try:
+            with open(PLUGIN_CONFIG) as f:
+                return (json.load(f).get("needs_open", False),)
+        except FileNotFoundError:
+            return None if os.path.exists(f"{PLUGIN_CONFIG}.tmp") or os.path.exists(PLUGIN_CONFIG) else (False,)
+        except json.JSONDecodeError:
+            return None
+
+    return wait_until(read, ceiling=5, what="a readable plugin config")[0]
 
 
 def click_needs(bench):
