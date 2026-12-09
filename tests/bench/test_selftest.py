@@ -5,6 +5,7 @@ ordinary microphone.
 
 Nothing in the plugin starts a check by itself: every check here is the "Check" button through the test interface,
 and the tests read the plugin's log lines for each check (one per input, one result line)."""
+import json
 import os
 import random
 import re
@@ -81,6 +82,70 @@ def test_check_input_capture_hears(bench):
         assert run_check_settled(bench)[3] == "leak"
         cls, gain = inputs()["streammic"]
         assert cls == "hears" and gain == pytest.approx(0, abs=3), (cls, gain)
+
+
+def test_check_gated_input_hears(bench):
+    """R58: Mic/Aux on the mixer's stream bus behind a noise gate. The gate stays closed for the quiet test sound and
+    opens for anything loud, so what passes the filters says nothing: the input is measured before them, through a
+    private copy of it, and hears the monitoring device. The same input on a device nothing feeds is clean; never left
+    untested because it has a filter."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        bench.ws.create_source_filter("streammic", "gate", "noise_gate_filter", {})
+        assert run_check_settled(bench)[3] == "leak"
+        assert inputs()["streammic"][0] == "hears"
+        assert log_lines(r'check: "streammic" has audio filters: measured through a copy without them')
+        assert log_count("probe twin released") == log_count("probe twin created")
+
+        monitor_on(bench, "Monitor2", "mon2")
+        assert run_check(bench)[3] == "clean"
+        assert inputs()["streammic"][0] in ("clean", "silent")
+        assert not log_lines(r"-> untested")
+
+
+def test_check_moved_monitoring_mid_test(bench):
+    """R56, R58: the monitoring device changes between the pre-roll and the marker: the sound went to another device
+    than the one the check is for, so the check ends aborted and keeps no result."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "streammic", "pulse_input_capture", "streammic")
+        assert bench.pause("check_marker", 10000) == {"ok": True}
+        try:
+            assert check(bench) == {"ok": True}
+            wait_until(lambda: log_lines(r"bench pause check_marker begin"), what="the hold before the marker")
+            assert bench.set_monitoring_device("Monitor2", "mon2") == {"ok": True}
+        finally:
+            bench.pause("check_marker", 0)
+        assert wait_results(1)[3] == "aborted"
+        assert log_lines(r"check: monitoring moved from virt \(\) to mon2 \(\) during the test")
+        assert inputs() == {}
+        if os.path.exists(obsbench.PLUGIN_CONFIG):
+            with open(obsbench.PLUGIN_CONFIG) as f:
+                assert json.load(f).get("results", []) == []
+
+
+def test_check_output_before_marker_plays_nothing(bench):
+    """R57: a recording that starts after the pre-roll, before the first chunk of the marker: not even the fade-out of
+    a stopped marker goes out, and the recording has nothing of the test sound."""
+    with mixer_setup(bench) as m:
+        monitor_on(bench, "Virt", "virt")
+        add_capture(bench, m, "desk", "pulse_output_capture", "virt.monitor")  # the stream records the device
+        assert bench.pause("check_marker", 10000) == {"ok": True}
+        try:
+            assert check(bench) == {"ok": True}
+            wait_until(lambda: log_lines(r"bench pause check_marker begin"), what="the hold before the marker")
+            bench.ws.start_record()
+            wait_until(lambda: bench.ws.get_record_status().output_active, what="recording")
+        finally:
+            bench.pause("check_marker", 0)
+        _, _, seconds, result = wait_results(1)
+        assert result == "aborted" and float(seconds) == 0.0
+        time.sleep(1)
+        path = bench.stop_record()
+        ms, peak = record_marker_energy(path)
+        os.remove(path)
+        assert ms == 0, f"{ms} ms of sound in the recording, peak {peak:.1f} dBFS"
 
 
 def test_check_negligible_bleed(bench):

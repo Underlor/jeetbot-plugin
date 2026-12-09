@@ -97,13 +97,17 @@ jbm::MonKey monitoring_key()
 }
 
 // Output and application captures carry OBS_SOURCE_DO_NOT_SELF_MONITOR, input captures a device_id; media, browser
-// and image sources have neither.
-bool capture_input_key(obs_source_t *src, jbm::InputKey &key)
+// and image sources have neither. A video capture device's audio (dshow_input, its own or a custom audio device) is
+// not in the set: DirectShow lists capture endpoints only, never a render endpoint, so it hears the monitoring
+// device only through a capture endpoint that mixes the output in (a "Stereo Mix"), which the check leaves out.
+bool capture_input_key(obs_source_t *src, jbm::InputKey &key, bool *output_device)
 {
 	if (obs_source_removed(src))
 		return false;
 	const bool self_monitor_flag = obs_source_get_output_flags(src) & OBS_SOURCE_DO_NOT_SELF_MONITOR;
 	std::string device = setting(src, "device_id");
+	if (output_device)
+		*output_device = self_monitor_flag && !device.empty();
 	if (device.empty() && self_monitor_flag)
 		device = setting(src, "window"); // application audio capture
 	if (!self_monitor_flag && device.empty())
@@ -153,7 +157,7 @@ void ConflictWatch::rescan()
 		if (!src)
 			continue;
 		Entry e;
-		if (capture_input_key(src, e.in.key)) {
+		if (capture_input_key(src, e.in.key, &e.in.output_device)) {
 			connect_capture_signals(src);
 			e.in.name = obs_source_get_name(src) ? obs_source_get_name(src) : "";
 			const std::string &device_id = e.in.key.device_or_window;
@@ -162,8 +166,7 @@ void ConflictWatch::rescan()
 			// one of the two ids is "default".
 			std::string def;
 			e.cap.match = jbm::DeviceMatch::No;
-			if ((obs_source_get_output_flags(src) & OBS_SOURCE_DO_NOT_SELF_MONITOR) &&
-			    !setting(src, "device_id").empty()) {
+			if (e.in.output_device) {
 				if ((device_id == "default") != (mon_id == "default"))
 					def = default_render_device_id();
 				e.cap.match = jbm::match_device_ids(device_id, mon_id, def, kRules);

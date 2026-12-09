@@ -30,6 +30,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <thread>
 #include <vector>
 
+#include "core/listen.hpp"
 #include "core/routing.hpp"
 #include "obs/controller.hpp"
 
@@ -37,16 +38,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 // record every input that can hear a device, and the recordings tell which ones heard it.
 
 // What one listener callback writes to. Filled on T-UI before the callback is added and only read afterwards, except
-// for `written`, which the callback alone advances. Frame i of `samples` is the sound at base_ns + i / rate: the first
-// chunk is placed by its timestamp, so a source that starts delivering late or in a burst still lines up with the
-// marker, and the rest follow it.
+// for `written` and `delivered`, which the callback alone sets. Where a chunk goes: core/listen.hpp.
 struct Listener {
-	float *samples = nullptr; // mono, `capacity` frames, zero where nothing came
-	size_t capacity = 0;
-	size_t channels = 0; // of the mix
-	uint32_t rate = 0;   // of the mix
-	uint64_t base_ns = 0;
-	std::atomic<size_t> written{0}; // frames below it are final
+	jbm::ListenBuffer buf;
+	size_t channels = 0;                // of the mix
+	std::atomic<size_t> written{0};     // frames below it are final
+	std::atomic<bool> delivered{false}; // a chunk came, whether or not it could be placed
 };
 
 // The capture callback of every listened input and ears probe; `listener` is the Listener it was added with.
@@ -64,6 +61,13 @@ struct TestedInput {
 	jbm::InputKey key;
 	std::string name;
 	jbm::InputResult r;
+	bool output_device = false; // as capture_input_key says
+};
+// An input the check listened to without an answer: it keeps no result, so the line still asks for a check.
+struct UntestedInput {
+	jbm::InputKey key;
+	std::string name;
+	const char *why = "";
 };
 struct EarsResult {
 	jbm::Endpoint endpoint;
@@ -74,6 +78,7 @@ struct CheckOutcome {
 	bool output_started = false; // aborted because an audio output became active
 	jbm::MonKey mon;
 	std::vector<TestedInput> inputs; // tested to the end; an input removed meanwhile is not here
+	std::vector<UntestedInput> untested;
 	std::vector<EarsResult> ears;
 };
 
@@ -98,8 +103,10 @@ public:
 	bool start(const Request &req, Done done);
 	// From the ask step's button only: plays the chime once; done(true) when it played to the end. false as start.
 	bool chime(std::function<void(bool)> done);
-	// The monitoring device changed, the collection goes, OBS exits or the module unloads: the worker stops within
-	// one chunk, everything is torn down and done gets an aborted outcome (the chime: false). Nothing when idle.
+	// The collection or profile goes, an output starts during a move, OBS exits or the module unloads: the worker
+	// stops within one chunk, everything is torn down and done gets an aborted outcome (the chime: false). Nothing
+	// when idle. A monitoring device that changed meanwhile, the default endpoint behind "default" included, aborts
+	// the test by itself when the sound has played: what was measured belongs to no one device.
 	void abort(const char *why);
 	bool running() const { return phase_ != Phase::Idle; }
 
@@ -108,14 +115,19 @@ private:
 	struct Target {
 		std::unique_ptr<Listener> l;
 		std::vector<float> storage;
-		std::string uuid;              // a public input; "" for an ears probe
-		uintptr_t address = 0;         // the object the callback was added to; never dereferenced
-		obs_source_t *probe = nullptr; // an ears probe: our strong reference
+		std::string uuid;      // a public input; "" for an ears probe
+		uintptr_t address = 0; // the public input; never dereferenced
+		obs_source_t *probe =
+			nullptr; // an ears probe, or the copy an input is listened to through: our reference
 		jbm::InputKey key;
 		std::string name;
-		jbm::Endpoint endpoint; // of an ears probe
-		bool gone = false;      // removed during the test, or never listened to: not tested
-		jbm::InputResult r;     // the worker's, after the analysis
+		jbm::Endpoint endpoint;         // of an ears probe
+		bool output_device = false;     // as capture_input_key says
+		bool filtered = false;          // the input has an enabled audio filter
+		bool copied = false;            // listened to through a copy without its filters (probe)
+		bool gone = false;              // removed during the test, or never listened to: not tested
+		jbm::InputResult r;             // the worker's, after the analysis
+		const char *untested = nullptr; // the worker's: why its result does not count
 	};
 
 	void gather_inputs();

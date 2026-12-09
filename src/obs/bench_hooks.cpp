@@ -33,11 +33,8 @@ struct PausePoint {
 	std::atomic<int> ms;
 };
 
-PausePoint g_points[] = {{"resync", 0},
-			 {"reconcile_apply", 0},
-			 {"destroy_detach", 0},
-			 {"source_destroy", 0},
-			 {"source_remove", 0}};
+PausePoint g_points[] = {{"resync", 0},         {"reconcile_apply", 0}, {"destroy_detach", 0},
+			 {"source_destroy", 0}, {"source_remove", 0},   {"check_marker", 0}};
 
 PausePoint *find_point(const char *name)
 {

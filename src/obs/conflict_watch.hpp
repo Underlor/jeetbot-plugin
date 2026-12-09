@@ -12,12 +12,16 @@
 // T-UI. The monitoring device as the routing results are keyed (R60).
 jbm::MonKey monitoring_key();
 // T-UI. Whether a public input is in the capture set, the inputs that can hear a device: output and application
-// captures (OBS_SOURCE_DO_NOT_SELF_MONITOR) and every source with a device_id. Fills its key when it is.
-bool capture_input_key(obs_source_t *src, jbm::InputKey &key);
+// captures (OBS_SOURCE_DO_NOT_SELF_MONITOR) and every source with a device_id. Fills its key when it is, and
+// output_device, when given, with whether it captures an output device: the flag and a device_id, which is then the
+// capture id of a render endpoint (endpoint_of_capture_id). An application capture's window and a microphone's id
+// are no render endpoint.
+bool capture_input_key(obs_source_t *src, jbm::InputKey &key, bool *output_device = nullptr);
 
 struct CaptureInput {
 	jbm::InputKey key;
 	std::string name;
+	bool output_device = false; // as capture_input_key says
 };
 
 // Finds the capture-set inputs in the leak set - those that record the monitoring device by id, and those a stored

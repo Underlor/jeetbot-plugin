@@ -5,6 +5,7 @@ add_library(
   conflict.cpp
   correlate.cpp
   gain.cpp
+  listen.cpp
   marker.cpp
   routing.cpp
   settings.cpp

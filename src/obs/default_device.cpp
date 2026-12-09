@@ -2,6 +2,8 @@
 
 #include "obs/log.hpp"
 
+#include <cstring>
+
 #ifdef _WIN32
 #include <windows.h>
 #include <mmdeviceapi.h>
@@ -103,7 +105,12 @@ const char *output_capture_kind()
 }
 
 // The release race is pulse-input's (default_device.hpp): nothing to do here.
-void close_output_capture(obs_source_t *) {}
+void close_capture(obs_source_t *) {}
+
+bool capture_copy_allowed(const char *kind)
+{
+	return std::strcmp(kind, "wasapi_input_capture") == 0 || std::strcmp(kind, "wasapi_output_capture") == 0;
+}
 
 std::string capture_id_of_endpoint(const std::string &endpoint_id)
 {
@@ -141,16 +148,26 @@ const char *output_capture_kind()
 	return "";
 }
 
-void close_output_capture(obs_source_t *) {}
+void close_capture(obs_source_t *) {}
+
+bool capture_copy_allowed(const char *)
+{
+	return false;
+}
 #else
 const char *output_capture_kind()
 {
 	return "pulse_output_capture";
 }
 
+bool capture_copy_allowed(const char *kind)
+{
+	return std::strcmp(kind, "pulse_input_capture") == 0 || std::strcmp(kind, "pulse_output_capture") == 0;
+}
+
 // A device change stops the stream, then asks for the server info before it opens the new device: the round trip.
 // No source is named "", so no new stream opens (pulse-input logs that as an error).
-void close_output_capture(obs_source_t *capture)
+void close_capture(obs_source_t *capture)
 {
 	obs_data_t *old = obs_source_get_settings(capture);
 	jb_log(LOG_INFO,

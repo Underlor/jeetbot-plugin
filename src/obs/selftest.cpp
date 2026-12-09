@@ -24,6 +24,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <cmath>
 
 #include "core/marker.hpp"
+#include "obs/bench_hooks.hpp"
+#include "obs/conflict_watch.hpp"
 #include "obs/default_device.hpp"
 #include "obs/log.hpp"
 #include "obs/outputs.hpp"
@@ -70,6 +72,50 @@ std::vector<jbm::Endpoint> listed_endpoints()
 		},
 		&out);
 	return out;
+}
+
+// An enabled audio filter on the source: its capture callback gets the sound after that filter. A noise gate or a
+// noise suppression that hears a mixer's stream bus stays closed for the quiet test sound and lets real content
+// through (R58), so such an input is measured before its filters.
+bool has_audio_filter(obs_source_t *src)
+{
+	bool any = false;
+	obs_source_enum_filters(
+		src,
+		[](obs_source_t *, obs_source_t *filter, void *param) {
+			if (obs_source_enabled(filter) && (obs_source_get_output_flags(filter) & OBS_SOURCE_AUDIO))
+				*static_cast<bool *>(param) = true;
+		},
+		&any);
+	return any;
+}
+
+// A private copy of an input, of the same kind and with the same settings, without its filters: it hears what the
+// input hears before them. nullptr where no copy of that kind is made (capture_copy_allowed), and for an output
+// capture whose copy would capture the monitoring device: like an ears probe, such a copy would take OBS's
+// deduplication slot (R69). An output capture of "default" is copied on the endpoint "default" is now.
+obs_source_t *filterless_copy(obs_source_t *src, bool output_device, const jbm::MonKey &mon)
+{
+	const char *kind = obs_source_get_id(src);
+	if (!kind || !capture_copy_allowed(kind))
+		return nullptr;
+	obs_data_t *settings = obs_data_create();
+	obs_data_t *orig = obs_source_get_settings(src);
+	obs_data_apply(settings, orig);
+	obs_data_release(orig);
+	if (output_device) {
+		std::string endpoint = endpoint_of_capture_id(obs_data_get_string(settings, "device_id"));
+		if (endpoint == "default")
+			endpoint = default_render_device_id();
+		if (!jbm::probe_allowed(endpoint, mon.id, mon.resolved_default)) {
+			obs_data_release(settings);
+			return nullptr;
+		}
+		obs_data_set_string(settings, "device_id", capture_id_of_endpoint(endpoint).c_str());
+	}
+	obs_source_t *copy = obs_source_create_private(kind, "Jeetbot check copy", settings);
+	obs_data_release(settings);
+	return copy;
 }
 
 float rms_db(const float *p, size_t n)
@@ -128,7 +174,8 @@ SelfTest::~SelfTest()
 	abort("unload");
 }
 
-// The capture set: public inputs that record a device (capture_input_key).
+// The capture set: public inputs that record a device (capture_input_key). A device capture with an audio filter is
+// listened to through a copy without its filters, when one can be made (filterless_copy).
 void SelfTest::gather_inputs()
 {
 	std::vector<std::string> uuids;
@@ -148,9 +195,25 @@ void SelfTest::gather_inputs()
 		if (!src)
 			continue;
 		Target t;
-		if (capture_input_key(src, t.key)) {
+		bool output_device = false;
+		if (capture_input_key(src, t.key, &output_device)) {
 			t.uuid = uuid;
 			t.name = obs_source_get_name(src) ? obs_source_get_name(src) : "";
+			t.output_device = output_device;
+			// an application capture hears its application, never a device: silent is its answer, filters or not
+			const bool app_capture = (obs_source_get_output_flags(src) & OBS_SOURCE_DO_NOT_SELF_MONITOR) &&
+						 !output_device;
+			if (!app_capture && has_audio_filter(src)) {
+				t.filtered = true;
+				t.address = reinterpret_cast<uintptr_t>(src);
+				t.probe = filterless_copy(src, output_device, mon_);
+				t.copied = t.probe != nullptr;
+				jb_log(LOG_INFO,
+				       t.copied
+					       ? "check: \"%s\" has audio filters: measured through a copy without them"
+					       : "check: \"%s\" has audio filters and no copy: a silent result does not count",
+				       t.name.c_str());
+			}
 			targets_.push_back(std::move(t));
 		}
 		obs_source_release(src);
@@ -261,11 +324,8 @@ bool SelfTest::begin(const char *what)
 	for (Target &t : targets_) {
 		t.storage.assign(capacity, 0.0f);
 		t.l = std::make_unique<Listener>();
-		t.l->samples = t.storage.data();
-		t.l->capacity = capacity;
+		t.l->buf = {t.storage.data(), capacity, rate_, base_ns_};
 		t.l->channels = channels_;
-		t.l->rate = rate_;
-		t.l->base_ns = base_ns_;
 		if (t.probe) {
 			obs_source_add_audio_capture_callback(t.probe, listen_cb, t.l.get());
 			continue;
@@ -315,18 +375,19 @@ void SelfTest::finish_now(CheckOutcome outcome)
 	});
 }
 
-// RA1 (d), in the order: every listener, every ears probe, the probe twin. Before any device change of the caller.
+// In this order: every listener, every ears probe and copy, the probe twin. Before any device change of the caller.
 void SelfTest::teardown()
 {
 	for (Target &t : targets_) {
-		if (t.probe || !t.l || t.gone || !t.address)
+		if (t.uuid.empty() || !t.l || t.gone || !t.address)
 			continue;
 		obs_source_t *src = obs_get_source_by_uuid(t.uuid.c_str());
-		if (src && reinterpret_cast<uintptr_t>(src) == t.address)
+		const bool same = src && reinterpret_cast<uintptr_t>(src) == t.address;
+		if (same && !t.copied) // a copy's input was not listened to itself
 			obs_source_remove_audio_capture_callback(src, listen_cb, t.l.get());
 		// Not found, or another object under the uuid: the one we listened to is inside obs_source_destroy,
 		// which has emptied its callback list already. Either way, or removed meanwhile, it is not tested.
-		if (!src || reinterpret_cast<uintptr_t>(src) != t.address || obs_source_removed(src))
+		if (!same || obs_source_removed(src))
 			t.gone = true;
 		obs_source_release(src);
 	}
@@ -335,7 +396,7 @@ void SelfTest::teardown()
 			continue;
 		if (t.l)
 			obs_source_remove_audio_capture_callback(t.probe, listen_cb, t.l.get());
-		close_output_capture(t.probe);
+		close_capture(t.probe);
 		obs_source_release(t.probe);
 		t.probe = nullptr;
 	}
@@ -413,7 +474,8 @@ void SelfTest::send_chunk(const float *mono, size_t frames)
 }
 
 // Real-time pace, kLeadSeconds ahead, one chunk at a time. Before every chunk: an audio output that became
-// active (R57) or a stop ends the sound with a short fade-out. true when everything was played.
+// active (R57) or a stop ends the sound with a short fade-out, or before the first chunk with nothing at all. true
+// when everything was played; played_ counts what was sent, the fade-out included.
 bool SelfTest::play(const std::vector<float> &samples)
 {
 	const uint64_t start = os_gettime_ns();
@@ -422,12 +484,15 @@ bool SelfTest::play(const std::vector<float> &samples)
 		const bool output = any_audio_output_active();
 		if (stop_ || output) {
 			output_started_ = output;
+			if (pos == 0) // nothing has played: nothing to fade out, and nothing goes out (R57)
+				return false;
 			const size_t n = std::min(samples.size() - pos, size_t(kFadeSeconds * float(rate_)));
 			std::vector<float> fade(samples.begin() + long(pos), samples.begin() + long(pos + n));
 			for (size_t i = 0; i < n; i++)
 				fade[i] *= 1.0f - float(i + 1) / float(n);
 			if (n)
 				send_chunk(fade.data(), n);
+			played_ = pos + n;
 			return false;
 		}
 		const size_t n = std::min(kChunkFrames, samples.size() - pos);
@@ -462,6 +527,8 @@ void SelfTest::work(uint64_t gen)
 	for (float &s : marker_)
 		s *= mul;
 
+	if (ok && !chime_)
+		bench_pause("check_marker"); // a test interface hold between the pre-roll and the marker
 	if (ok) {
 		// Where the marker starts in every buffer: now, on the clock the sources stamp their audio with.
 		marker_at_ = size_t((os_gettime_ns() - base_ns_) / 1000 * rate_ / 1000000);
@@ -486,11 +553,23 @@ void SelfTest::work(uint64_t gen)
 		if (t.gone || !t.l)
 			continue;
 		const size_t n = t.l->written.load(std::memory_order_acquire);
+		// An input that sent nothing is silent: a loopback sends nothing while its device is. A copy of ours
+		// that sent nothing up to the marker has not worked, and its input was not heard at all.
+		if (t.copied && n <= marker_at_) {
+			t.untested = "its copy without filters sent no sound";
+			continue;
+		}
+		if (!t.uuid.empty() && n == 0 && t.l->delivered.load(std::memory_order_relaxed)) {
+			t.untested = "its sound came stamped outside the check";
+			continue;
+		}
 		input.assign(want, 0.0f);
 		if (n > marker_at_)
 			std::copy(t.storage.begin() + long(marker_at_),
 				  t.storage.begin() + long(std::min(n, marker_at_ + want)), input.begin());
 		t.r = jbm::analyse(marker_, input, int(rate_));
+		if (!t.uuid.empty() && t.filtered && !t.copied && t.r.cls == jbm::InputClass::Silent)
+			t.untested = "its filters let nothing through"; // a gate can be closed for the test sound alone
 	}
 	ui_.post([this, gen] { on_analysed(gen); });
 }
@@ -501,6 +580,13 @@ void SelfTest::on_captured(uint64_t gen)
 		return;
 	teardown();
 	const bool listed = monitoring_listed(mon_.id);
+	// The device the sound went to is not the one it started on: nothing measured belongs to either.
+	const jbm::MonKey now = monitoring_key();
+	if (!(now == mon_) && played_out_ && !stop_) {
+		jb_log(LOG_INFO, "check: monitoring moved from %s (%s) to %s (%s) during the test", mon_.id.c_str(),
+		       mon_.resolved_default.c_str(), now.id.c_str(), now.resolved_default.c_str());
+		played_out_ = false;
+	}
 	if (chime_ || !played_out_ || !listed || stop_) {
 		join();
 		phase_ = Phase::Idle;
@@ -545,8 +631,10 @@ void SelfTest::on_analysed(uint64_t gen)
 	for (const Target &t : targets_) {
 		if (t.gone || !t.l)
 			continue;
-		if (!t.uuid.empty()) {
-			out.inputs.push_back({t.key, t.name, t.r});
+		if (!t.uuid.empty() && t.untested) {
+			out.untested.push_back({t.key, t.name, t.untested});
+		} else if (!t.uuid.empty()) {
+			out.inputs.push_back({t.key, t.name, t.r, t.output_device});
 			if (t.r.cls == jbm::InputClass::Hears)
 				out.verdict = CheckVerdict::Leak;
 			else if (t.r.cls == jbm::InputClass::Noisy && out.verdict == CheckVerdict::Clean)
@@ -569,6 +657,9 @@ void SelfTest::report(CheckOutcome &out)
 		jb_log(LOG_INFO, "check input \"%s\" (%s) dev=%s -> %s gain=%.1f lag_ms=%d snr=%.1f", in.name.c_str(),
 		       in.key.kind.c_str(), in.key.device_or_window.c_str(), class_name(in.r.cls), double(in.r.gain_db),
 		       int(std::lround(in.r.lag_ms)), double(in.r.ratio_db));
+	for (const UntestedInput &in : out.untested)
+		jb_log(LOG_INFO, "check input \"%s\" (%s) dev=%s -> untested: %s", in.name.c_str(), in.key.kind.c_str(),
+		       in.key.device_or_window.c_str(), in.why);
 	for (const EarsResult &e : out.ears)
 		jb_log(LOG_INFO, "check ears \"%s\" -> %s gain=%.1f", e.endpoint.name.c_str(),
 		       e.r.cls == jbm::InputClass::Hears ? "yes" : "no", double(e.r.gain_db));
