@@ -61,6 +61,7 @@ jobs:
 
       - name: Scan the product for the test interface
         run: |
+          mkdir unpacked
           for z in dist/*.zip; do unzip -q "$z" -d "unpacked/$(basename "$z" .zip)"; done
           count=$(find unpacked -name '*.dll' | wc -l)
           if [ "$count" -ne 4 ]; then echo "expected 4 DLLs in the two zips, found $count"; exit 1; fi
