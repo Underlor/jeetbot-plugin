@@ -31,8 +31,8 @@ reports; it is not needed to install.
 An OBS Studio unpacked from a zip without `portable_mode.txt` is not portable: it loads plugins from `C:\ProgramData`
 and shares its settings with an installed OBS Studio, so it takes the setup or the zip.
 
-Then start OBS Studio: the dock is in Tools → "Volume for me (Jeetbot)", and OBS 32 and newer list the plugin in
-Tools → "Plugin Manager". `README-install.txt` in both zips says the same in English and Russian.
+Then start OBS Studio: the dock is in Tools → "Volume for me (Jeetbot)", and OBS 32 and newer list the plugin as
+"Jeetbot" in Tools → "Plugin Manager". `README-install.txt` in both zips says the same in English and Russian.
 
 Each package holds the DLL twice, because the OBS versions look in different places, and each version loads one copy:
 
@@ -68,9 +68,16 @@ own monitoring. Browser sources without "Control audio via OBS" are listed at th
 ### Routing check
 
 The plugin can check whether OBS records what plays in your headphones. The check plays a quiet test sound through
-monitoring for about 2 seconds, only after you click "Check", "Check and set up" or "Fix" (the text next to the button
-says so first), and never during a stream, a recording or a replay buffer. When something records your headphones,
-"Fix" moves OBS's monitoring device to one that nothing records; "Undo" brings the previous device back exactly.
+monitoring for about 2 seconds ("Check and set up" and "Fix": up to 8), only after you click a band button that plays
+it: "Check", "Check again", "Check and set up" or "Fix". Each of these buttons has a quiet text beside it that says so
+first ("quiet sound, 2 s"), also "Check" on the line that asks you to pause a loud source and "Check again" on the
+line with no other device to move to. The sound never plays during a stream, a recording or a replay buffer. When
+something records your headphones, "Fix" moves OBS's monitoring device to one that nothing records; "Undo" brings the
+previous device back exactly.
+
+An audio input or output capture with a filter (a noise gate, noise suppression) is heard after its filters and, where
+it can be, before them as well (R58). When it could not be heard without them, the band says "Not checked: "…" is
+behind its filters": turn its filters off for the check, click "Check and set up", then turn them back on (R59).
 
 ## Limits
 
@@ -83,6 +90,12 @@ says so first), and never during a stream, a recording or a replay buffer. When 
 - A route changed during a stream is not checked; after the stream the dock offers "Check".
 - Nothing is ever re-tested by itself: the dock only shows a hint, and the test runs on your click.
 - A mixer that holds the headset exclusively cannot be routed past; the manual fix in the guide is the way then.
+- The check does not see (R58):
+  - a route that delays the sound by more than 1.5 s; it reads as clean;
+  - an application audio capture behind a filter that keeps the quiet test sound out, such as a noise gate; its
+    silence reads as clean;
+  - the audio of a video capture device (DirectShow). Such a device records your headphones only through an audio
+    device that mixes the output in, such as "Stereo Mix".
 - Devices behave as with OBS's own monitoring: an unplugged device is silent, and if the sound does not come back once
   it is plugged in again, "Restart sound" in the "⋯" menu reopens it (R26, R27, R47).
 - Sync Offset delays the stream only, not monitoring, neither the plugin's nor OBS's own (R51).
