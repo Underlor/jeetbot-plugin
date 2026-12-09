@@ -26,11 +26,21 @@ OUT="$HERE/out"; DEST="$OUT/${BENCH_DEST:-$SEL}"
 mkdir -p "$OUT/build" "$OUT/plugin" "$DEST"
 rm -rf "${DEST:?}"/*
 
+# docker build, quiet when it works; when it fails, its whole log (apt output included) goes to stderr
+docker_build() { # <docker build args>
+  local log rc=0
+  log=$(mktemp)
+  docker build --progress=plain "$@" > "$log" 2>&1 || rc=$?
+  [ "$rc" -eq 0 ] || cat "$log" >&2
+  rm -f "$log"
+  return "$rc"
+}
+
 build_image() { # <series>
   local s=$1 v=${OBS_VERSION_OF[$1]}
-  docker build -q -f "$HERE/Dockerfile" -t "jeetbot-bench:$v" --build-arg UBUNTU="${UBUNTU_OF[$s]}" \
+  docker_build -f "$HERE/Dockerfile" -t "jeetbot-bench:$v" --build-arg UBUNTU="${UBUNTU_OF[$s]}" \
     --build-arg OBS_DEB_URL="$OBS_RELEASES/$v/OBS-Studio-$v-Ubuntu-${UBUNTU_OF[$s]}-x86_64.deb" \
-    --build-arg OBS_DEB_SHA256="${OBS_DEB_SHA256_OF[$s]}" "$HERE" > /dev/null
+    --build-arg OBS_DEB_SHA256="${OBS_DEB_SHA256_OF[$s]}" "$HERE"
 }
 build_image "$SEL"
 
@@ -38,7 +48,7 @@ build_image "$SEL"
 [ -n "${BENCH_PREBUILT:-}" ] || (
   flock 9
   build_image 31
-  docker build -q -f "$HERE/Dockerfile.build" -t jeetbot-bench-build "$HERE" > /dev/null
+  docker_build -f "$HERE/Dockerfile.build" -t jeetbot-bench-build "$HERE"
   docker run --rm --name "$PREFIX-build-$$" --user "$(id -u):$(id -g)" -e HOME=/tmp \
     -e JBM_BENCH_HOOKS="${JBM_BENCH_HOOKS:-ON}" ${JBM_SANITIZE:+-e JBM_SANITIZE="$JBM_SANITIZE"} \
     -v "$REPO:/src" -v "$OUT/build:/build" -v "$OUT/plugin:/out" \
@@ -56,7 +66,7 @@ if [ "${JBM_SANITIZE:-OFF}" = ON ]; then
   # LeakSanitizer stays off: OBS leaks by itself, and leaks are covered by the baseline comparison of the fixture. The run
   # goes on past a report (OBS has bugs of its own); tools/scan_asan.sh tells the plugin's reports from the rest.
   printf 'FROM jeetbot-bench:%s\nUSER root\nRUN apt-get update && apt-get install -y --no-install-recommends libasan8 && rm -rf /var/lib/apt/lists/*\nUSER obs\n' \
-    "$OBS_VERSION" | docker build -q -t "jeetbot-bench-asan:$OBS_VERSION" - > /dev/null
+    "$OBS_VERSION" | docker_build -t "jeetbot-bench-asan:$OBS_VERSION" -
   IMAGE="jeetbot-bench-asan:$OBS_VERSION"
   RUN_ENV=(-e BENCH_OBS_LD_PRELOAD=/usr/lib/x86_64-linux-gnu/libasan.so.8 -e ASAN_OPTIONS=detect_leaks=0:halt_on_error=0:fast_unwind_on_malloc=0:fast_unwind_on_fatal=0:handle_abort=1:handle_sigill=1:log_path=/tmp/asan)
 fi
