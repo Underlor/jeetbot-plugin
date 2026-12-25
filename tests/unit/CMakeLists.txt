@@ -7,6 +7,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
   set(CMAKE_CXX_STANDARD_REQUIRED ON)
   enable_testing()
   add_subdirectory(../../src/core core)
+  add_subdirectory(../../src/link/core link-core)
 endif()
 
 add_executable(
@@ -15,7 +16,15 @@ add_executable(
   smoke.cpp
   conflict.cpp
   gain_test.cpp
+  link/backoff_test.cpp
+  link/decide_test.cpp
+  link/errors_test.cpp
   link/load_test.cpp
+  link/pcm_test.cpp
+  link/ring_test.cpp
+  link/sio_test.cpp
+  link/source_pick_test.cpp
+  link/store_model_test.cpp
   listen_test.cpp
   routing_test.cpp
   selftest_test.cpp
@@ -23,5 +32,6 @@ add_executable(
   state_test.cpp
 )
 target_include_directories(jbm_unit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../deps)
-target_link_libraries(jbm_unit PRIVATE jbm_core)
+find_package(Threads REQUIRED)
+target_link_libraries(jbm_unit PRIVATE jbm_core jbl_core Threads::Threads)
 add_test(NAME jbm_unit COMMAND jbm_unit)

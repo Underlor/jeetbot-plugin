@@ -78,5 +78,35 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R68 | Profile switch while monitoring is moved: the other profile brings its own device and no undo record unless it was moved itself; switching back brings the moved device and its "Undo". A profile created, duplicated or renamed while "Enable" runs ends the move: monitoring is left as that profile has it, and neither profile gets the move written. | bench |
 | R69 | The check's probes of other devices are never on the monitoring device, never on "default", and never on the default device while monitoring is "default" (none at all when that device is not known); all are released before monitoring moves. At most 16 devices are probed, devices not named as a virtual mixer or cable first, so a hardware device is never left out for a virtual one; the log names any device left out. OBS's deduplication of Desktop Audio therefore stays as it was. | unit, bench, manual |
 | R70 | Plugin removed or disabled while monitoring is moved: monitoring stays on that device as an ordinary OBS setting and the stream is unaffected. The guide says to press "Undo" before uninstalling, or to pick the device in Settings -> Advanced. | guide, manual |
+| R71 | The «JeetBot» module is installed and not linked to an account: it opens no connection, listens to no source, and its dock offers «Connect». | unit, bench |
+| R72 | Linked, the switch on, no stream: nothing is connected and the status says it is waiting for the stream. When OBS starts, the sign-in is renewed once, so a lost link shows before the stream and its 30 days start again. | unit, bench |
+| R73 | A stream starts: the connection opens and the microphone is sent. The status says it is listening once the server has accepted the audio. | unit, bench |
+| R74 | The last stream stops: nothing the microphone hears from that moment is sent, and the connection closes within 2 seconds. With a stream delay this is the moment you press «Stop», although OBS goes on sending the delayed part. | unit, bench |
+| R75 | A recording, the replay buffer or the virtual camera without a stream is not a stream: nothing is sent. | unit, bench |
+| R76 | Several stream outputs at once (multistream): listening goes on while at least one of them is running. | unit |
+| R77 | OBS reconnects to the streaming service by itself: the stream output stays active and listening goes on. | manual |
+| R78 | Viewers do not hear the microphone (muted, push-to-talk not pressed, fader all the way down, not in the program, «Monitor Only», or on no audio track of the stream): silence is sent in its place, the session stays, and the dock says the microphone is muted in OBS. | unit, bench |
+| R79 | The switch is turned off during a stream: listening stops at once, as in R74. | unit, bench |
+| R81 | «Check» without a stream: the plugin listens for 5 minutes, or until the button is pressed again, and shows the recognised phrase. Mute and program rules of R78 apply, the audio track rule does not. | unit, bench |
+| R82 | A stream starts during a check: listening goes on without a gap and now belongs to the stream; the check is over. | unit, bench |
+| R83 | During a stream there is nothing to check: the dock shows the live phrase in place of the «Check» button. | unit |
+| R84 | OBS is restarted during a check, or the computer sleeps: the check is not resumed, and time spent asleep counts. | unit, bench, manual |
+| R85 | The microphone's source is deleted while listening: silence is sent until a microphone is found again; after 3 seconds the dock says it was not found, and after 30 seconds listening stops. | unit, bench |
+| R86 | The source is re-created with the same name: it is found again within a second and listening moves to it. | unit, bench |
+| R87 | Another scene collection: the microphone is looked for again, first the ones you used before, by identity and then by name. | unit, bench |
+| R88 | The microphone device is unplugged and OBS gets nothing from it: the plugin sends silence, so the session stays. | unit, bench |
+| R89 | Two or more microphones and none chosen yet: nothing is sent and the dock asks to choose one. The only microphone is chosen without a question. | unit |
+| R90 | The connection drops: the plugin reconnects after 1, 2, 4, 8, 16, then every 30 seconds, and sends the last 5 seconds of audio first. | unit, bench |
+| R93 | `jeetbot.cc` cannot be reached: after 3 failed attempts in a row the plugin uses `jeetbot.app`, and goes back by the same rule. The linking page opens on the same name. | unit, bench |
+| R95 | Recognition is unavailable, or the server does not answer within 15 seconds: the plugin tries again, waiting longer each time, and the status says so. | unit, bench |
+| R96 | The account's plan has no subtitles: the dock says so with a link to the plans, and the plugin does not try again before the next stream, a check, or 10 minutes. | unit |
+| R97 | Subtitles are switched off for everyone: as R96, with its own text. | unit |
+| R98 | The plugin is too old for the server: it does not try again, and the dock shows the download link. | unit |
+| R99 | A newer version exists: the dock shows one line with a link, and nothing else changes. | unit |
+| R108 | While linking, you refuse on the site or the code expires: the dock says which, and the plugin stays not linked. | unit, bench |
+| R109 | The sign-in expires, or another copy of OBS renews it, during a stream: nothing happens. The next connection renews it first. | bench |
+| R111 | Renewing the sign-in fails because of the network, or the answer is lost: the account stays linked and the plugin tries again. | unit, bench |
+| R112 | Two copies of OBS share one settings folder: both stay linked, and only one of them listens at a time. | bench |
+| R115 | The file with the sign-in is broken or comes from another Windows user: the plugin counts as not linked. It cannot be written: the link works until OBS closes, and the dock says to link again after a restart. | unit, manual |
 | R119 | The two modules, «Jeetbot Volume» (your own level in the headphones) and «JeetBot», are installed apart. With only one of them installed, it works on its own. The «Jeetbot Volume» module opens no network connection, with or without the other. | bench, manual |
 | R120 | OBS older than 31.1: a module copied in by hand writes one line to the log and does nothing; the installer refuses, as before. | unit, manual |

@@ -37,3 +37,9 @@ jobs:
           cmake -S tests/unit -B build-unit
           cmake --build build-unit
           ctest --test-dir build-unit --output-on-failure
+
+      - name: Two-thread tests under ThreadSanitizer
+        run: |
+          cmake -S tests/unit -B build-tsan -DCMAKE_CXX_FLAGS="-fsanitize=thread -g" -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=thread
+          cmake --build build-tsan
+          build-tsan/jbm_unit --test-case='ring_*'

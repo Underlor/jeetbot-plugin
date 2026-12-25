@@ -15,6 +15,7 @@ include(defaults)
 include(helpers)
 
 add_subdirectory(src/core)
+add_subdirectory(src/link/core)
 
 add_library(${CMAKE_PROJECT_NAME} MODULE)
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE jbm_core)
@@ -69,7 +70,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE jb_shared)
 # The second module. It uses the volume module's version rule, nothing else of it.
 add_library(jeetbot-link MODULE)
 target_sources(jeetbot-link PRIVATE src/link/plugin-main.cpp)
-target_link_libraries(jeetbot-link PRIVATE jbm_core jb_shared OBS::libobs)
+target_link_libraries(jeetbot-link PRIVATE jbl_core jbm_core jb_shared OBS::libobs)
 
 if(WIN32)
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Ole32)
