@@ -46,7 +46,7 @@ const char jb_log_name[] = "jeetbot";
 // What OBS's plugin list shows in place of the file name.
 const char *obs_module_name(void)
 {
-	return "Jeetbot";
+	return "Jeetbot Volume";
 }
 
 const char *obs_module_description(void)

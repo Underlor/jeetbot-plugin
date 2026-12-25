@@ -59,14 +59,14 @@ jobs:
           sha256sum -c SHA256SUMS
           [ "$(ls | wc -l)" -eq 5 ] || { echo "dist holds other files than the four products and SHA256SUMS:"; ls; exit 1; }
 
+      - name: Check what the archives hold
+        shell: pwsh
+        run: tools/check_package.ps1 -ReleaseDir dist
+
       - name: Scan the product for the test interface
         run: |
           mkdir unpacked
           for z in dist/*-x64.zip dist/*-portable.zip; do unzip -q "$z" -d "unpacked/$(basename "$z" .zip)"; done
-          count=$(find unpacked -name '*.dll' | wc -l)
-          if [ "$count" -ne 4 ]; then echo "expected 4 DLLs in the two zips, found $count"; exit 1; fi
-          if [ -n "$(find unpacked -name '*.pdb')" ]; then echo "a user zip holds a .pdb:"; find unpacked -name '*.pdb'; exit 1; fi
-          [ "$(unzip -Z1 dist/*-pdb.zip)" = "$(jq -r .name buildspec.json).pdb" ] || { echo "the symbols zip must hold only the .pdb"; unzip -l dist/*-pdb.zip; exit 1; }
           find unpacked -name '*.dll' -print0 | xargs -0 -r tools/scan_hooks.sh
 
       - name: Release notes

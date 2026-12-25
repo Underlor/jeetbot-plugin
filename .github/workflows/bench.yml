@@ -60,7 +60,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
         run: |
-          paths=(src/obs src/shared tests/bench/run.sh tests/bench/entry.sh .github/workflows/bench.yml)
+          paths=(src/obs src/shared src/link tests/bench/run.sh tests/bench/entry.sh .github/workflows/bench.yml)
           run=true
           case "$EVENT" in
             pull_request) base="origin/$BASE_REF" ;;
@@ -123,7 +123,7 @@ jobs:
         run: |
           chmod +x tests/bench/out/plugin/*/bin/64bit/*.so
           BENCH_PREBUILT=1 JBM_SANITIZE=ON tests/bench/run.sh ${{ matrix.series }} \
-            -k "remove_while_playing_x20 or collection_switch_x10 or clean_exit or teardown_races or check_input_removed_mid_test"
+            -k "remove_while_playing_x20 or collection_switch_x10 or clean_exit or teardown_races or check_input_removed_mid_test or source_destroyed_while_streaming"
 
       - name: Fail on an AddressSanitizer report that touches the plugin
         run: tools/scan_asan.sh tests/bench/out/${{ matrix.series }}/asan.*

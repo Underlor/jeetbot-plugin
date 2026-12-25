@@ -53,18 +53,23 @@ jobs:
           target: x64
           config: ${{ env.CONFIG }}
 
-      - name: Scan the built DLL for the test interface
+      - name: Scan the built DLLs for the test interface
         shell: bash
         run: |
-          count=$(find build_x64 -name '${{ steps.setup.outputs.name }}.dll' | wc -l)
-          if [ "$count" -eq 0 ]; then echo "no plugin DLL in build_x64: nothing to scan"; exit 1; fi
-          find build_x64 -name '${{ steps.setup.outputs.name }}.dll' -print0 | xargs -0 -r tools/scan_hooks.sh
+          for module in '${{ steps.setup.outputs.name }}' '${{ steps.setup.outputs.name }}-link'; do
+            count=$(find build_x64 -name "$module.dll" | wc -l)
+            if [ "$count" -eq 0 ]; then echo "no $module.dll in build_x64: nothing to scan"; exit 1; fi
+            find build_x64 -name "$module.dll" -print0 | xargs -0 -r tools/scan_hooks.sh
+          done
 
       - name: Package plugin
         uses: ./.github/actions/package-plugin
         with:
           target: x64
           config: ${{ env.CONFIG }}
+
+      - name: Check what the archives hold
+        run: tools/check_package.ps1
 
       - name: Checksums
         run: |
@@ -101,12 +106,15 @@ jobs:
           cmake --install build_bench --prefix release-bench/install --config ${{ env.CONFIG }}
           if ( $LASTEXITCODE ) { exit 1 }
 
-          # the portable layout: obs-plugins\64bit and data\obs-plugins\<name> next to an OBS folder
+          # the portable layout: obs-plugins\64bit and data\obs-plugins\<module> next to an OBS folder
           $Name = '${{ steps.setup.outputs.name }}'
           $Layout = 'release-bench/layout'
-          New-Item -ItemType Directory -Force "$Layout/obs-plugins/64bit", "$Layout/data/obs-plugins/$Name" | Out-Null
-          Copy-Item "release-bench/install/$Name/bin/64bit/*" "$Layout/obs-plugins/64bit"
-          Copy-Item -Recurse "release-bench/install/$Name/data/*" "$Layout/data/obs-plugins/$Name"
+          New-Item -ItemType Directory -Force "$Layout/obs-plugins/64bit" | Out-Null
+          foreach ( $Module in $Name, "$Name-link" ) {
+            New-Item -ItemType Directory -Force "$Layout/data/obs-plugins/$Module" | Out-Null
+            Copy-Item "release-bench/install/$Module/bin/64bit/*" "$Layout/obs-plugins/64bit"
+            Copy-Item -Recurse "release-bench/install/$Module/data/*" "$Layout/data/obs-plugins/$Module"
+          }
           Compress-Archive -Force -Path "$Layout/*" -DestinationPath "release-bench/${{ steps.setup.outputs.artifact }}-bench.zip"
 
       - name: Upload test zip

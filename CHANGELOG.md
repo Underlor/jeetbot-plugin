@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- "Volume for me" is now shown as "Jeetbot Volume": in the Plugin Manager of OBS 32 and newer and in its menu item, Tools → "Volume for me (Jeetbot Volume)". The plugin folder, the settings and the dock position stay.
+
 ## 0.1.0 — 2026-12-09
 
 First release, a pre-release for a small group of streamers. Windows 10/11 x64, OBS Studio 31.1 or newer; one build for 31.1, 32 and 33.

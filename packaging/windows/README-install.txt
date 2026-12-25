@@ -26,8 +26,8 @@ jeetbot-<версия>-windows-x64-pdb.zip, — отладочные симво�
 установленной: она берёт плагины из C:\ProgramData и делит настройки с установленной OBS.
 Для неё подходят варианты 1 и 2, а не 3.
 
-Потом запусти OBS Studio. Док плагина — в меню «Сервис» → «Громкость для меня (Jeetbot)».
-В OBS 32 и новее плагин виден как «Jeetbot» в «Сервис» → «Менеджер плагинов».
+Потом запусти OBS Studio. Док плагина — в меню «Сервис» → «Громкость для меня (Jeetbot Volume)».
+В OBS 32 и новее плагин виден как «Jeetbot Volume» в «Сервис» → «Менеджер плагинов».
 
 В папке плагина два файла jeetbot.dll: OBS 33 загружает jeetbot\jeetbot.dll, а OBS 31.1
 и 32 — jeetbot\bin\64bit\jeetbot.dll (в портативной: plugins\jeetbot и obs-plugins\64bit).
@@ -85,8 +85,8 @@ Note: an OBS Studio unpacked from a zip without portable_mode.txt counts as inst
 loads plugins from C:\ProgramData and shares its settings with an installed OBS. Use 1 or
 2 for it, not 3.
 
-Then start OBS Studio. The plugin's dock is in Tools → "Volume for me (Jeetbot)". OBS 32
-and newer also list the plugin as "Jeetbot" in Tools → "Plugin Manager".
+Then start OBS Studio. The plugin's dock is in Tools → "Volume for me (Jeetbot Volume)".
+OBS 32 and newer also list the plugin as "Jeetbot Volume" in Tools → "Plugin Manager".
 
 The plugin folder holds jeetbot.dll twice: OBS 33 loads jeetbot\jeetbot.dll, OBS 31.1 and
 32 load jeetbot\bin\64bit\jeetbot.dll (portable: plugins\jeetbot and obs-plugins\64bit).

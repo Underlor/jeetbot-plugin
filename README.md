@@ -31,8 +31,9 @@ reports; it is not needed to install.
 An OBS Studio unpacked from a zip without `portable_mode.txt` is not portable: it loads plugins from `C:\ProgramData`
 and shares its settings with an installed OBS Studio, so it takes the setup or the zip.
 
-Then start OBS Studio: the dock is in Tools → "Volume for me (Jeetbot)", and OBS 32 and newer list the plugin as
-"Jeetbot" in Tools → "Plugin Manager". `README-install.txt` in both zips says the same in English and Russian.
+Then start OBS Studio: the dock is in Tools → "Volume for me (Jeetbot Volume)", and OBS 32 and newer list the plugin
+as "Jeetbot Volume" in Tools → "Plugin Manager". `README-install.txt` in both zips says the same in English and
+Russian.
 
 Each package holds the DLL twice, because the OBS versions look in different places, and each version loads one copy:
 
@@ -58,7 +59,7 @@ at your own level are silent for you afterwards until you turn OBS monitoring on
 
 ## Use
 
-"Volume for me" lives in a dock (Tools → "Volume for me (Jeetbot)"). A status band at the top says what the sound is
+"Volume for me" lives in a dock (Tools → "Volume for me (Jeetbot Volume)"). A status band at the top says what the sound is
 doing and holds the one button that matters now; the quiet text on the button's line says whether it plays a sound
 and for how long. Below it, one line per source: a tick (hear it or not), a slider for your own level with a thin meter
 under it, and the value ("-12.0 dB", "as in stream", "paused") whose menu switches between your own level and OBS's

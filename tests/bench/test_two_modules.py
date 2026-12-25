@@ -1,5 +1,5 @@
-"""The two modules, «Jeetbot» (jeetbot) and «JeetBot» (jeetbot-link), together and each alone (R119). Every start
-links both into OBS unless it names one with JBB_ONLY (entry.sh)."""
+"""The two modules, «Jeetbot Volume» (jeetbot) and «JeetBot» (jeetbot-link), together and each alone (R119). Every
+start links both into OBS unless it names one with JBB_ONLY (entry.sh)."""
 import subprocess
 
 from lib.obsbench import leak_count, log, log_count
