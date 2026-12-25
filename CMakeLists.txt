@@ -58,10 +58,18 @@ target_sources(
     src/obs/config.cpp
     src/obs/events.cpp
     src/ui/band.cpp
-    src/ui/dispatcher_qt.cpp
     src/ui/dock.cpp
+    src/ui/reconcile_dispatcher_qt.cpp
     src/ui/source_row.cpp
 )
+
+add_subdirectory(src/shared)
+target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE jb_shared)
+
+# The second module. It uses the volume module's version rule, nothing else of it.
+add_library(jeetbot-link MODULE)
+target_sources(jeetbot-link PRIVATE src/link/plugin-main.cpp)
+target_link_libraries(jeetbot-link PRIVATE jbm_core jb_shared OBS::libobs)
 
 if(WIN32)
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Ole32)
@@ -70,6 +78,8 @@ endif()
 if(JBM_SANITIZE)
   target_compile_options(${CMAKE_PROJECT_NAME} PRIVATE -fsanitize=address)
   target_link_options(${CMAKE_PROJECT_NAME} PRIVATE -fsanitize=address)
+  target_compile_options(jeetbot-link PRIVATE -fsanitize=address)
+  target_link_options(jeetbot-link PRIVATE -fsanitize=address)
 endif()
 
 if(JBM_BENCH_HOOKS)
@@ -83,4 +93,8 @@ if(JBM_BUILD_TESTS)
   add_subdirectory(tests/unit)
 endif()
 
-set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})
+set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name} PLUGIN_DATA_DIR data)
+set_target_properties_plugin(
+  jeetbot-link
+  PROPERTIES OUTPUT_NAME jeetbot-link PLUGIN_SHOWN_NAME JeetBot PLUGIN_DATA_DIR data-link
+)

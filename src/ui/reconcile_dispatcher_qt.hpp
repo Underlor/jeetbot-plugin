@@ -1,21 +1,20 @@
 #pragma once
 
-#include <QObject>
 #include <QTimer>
 
 #include <atomic>
 #include <functional>
 
 #include "obs/controller.hpp"
+#include "shared/dispatcher_qt.hpp"
 
-// Runs the controller's work on the Qt UI thread: posted calls, the reconcile tick, the one-shot hold behind
-// post_after, the coalesced trigger and the save timer. Created and destroyed on the UI thread. Queued calls
-// that are still pending when it is destroyed are dropped.
-class QtDispatcher final : public QObject, public Dispatcher {
+// Runs the controller's work on the Qt UI thread: posted calls and the hold behind post_after through QtDispatcher, and
+// on top of them the reconcile tick, the coalesced trigger and the save timer. Created and destroyed on the UI thread.
+class QtReconcileDispatcher final : public ReconcileDispatcher {
 public:
 	// reconcile_all runs on every tick and on every coalesced trigger; save writes the scene collection.
-	QtDispatcher(std::function<void()> reconcile_all, std::function<void()> save);
-	~QtDispatcher() override;
+	QtReconcileDispatcher(std::function<void()> reconcile_all, std::function<void()> save);
+	~QtReconcileDispatcher() override;
 
 	void post(std::function<void()> fn) override;
 	void set_tick_ms(int ms) override;
@@ -32,9 +31,8 @@ public:
 private:
 	std::function<void()> reconcile_all_;
 	std::function<void()> save_;
-	std::function<void()> after_fn_;
 	std::atomic<bool> reconcile_pending_{false};
+	QtDispatcher qt_; // before the timers: it is their context and has to outlive them
 	QTimer tick_;
-	QTimer after_;
 	QTimer save_timer_;
 };

@@ -1,8 +1,9 @@
 #!/bin/bash
 # usage: scan_asan.sh <asan log file>...
 # A report is the block from one "==PID==ERROR" line to the next. A report with "jeetbot" in any of its stacks (access,
-# freed by, allocated by) fails (exit 1); any other report belongs to OBS or a library and is printed as a warning with its
-# first 15 lines, once per distinct report. Silent when there are no reports.
+# freed by, allocated by), which covers both modules, jeetbot and jeetbot-link, fails (exit 1); any other report belongs
+# to OBS or a library and is printed as a warning with its first 15 lines, once per distinct report. Silent when there are
+# no reports.
 set -u
 bad=0
 for f in "$@"; do

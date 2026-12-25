@@ -16,12 +16,12 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "${PLUGIN_AUTHOR}"
-            VALUE "FileDescription", "${PROJECT_NAME}"
+            VALUE "FileDescription", "${shown_name}"
             VALUE "FileVersion", "${PROJECT_VERSION}"
-            VALUE "InternalName", "${PROJECT_NAME}"
+            VALUE "InternalName", "${module_name}"
             VALUE "LegalCopyright", "(C) ${CURRENT_YEAR} ${PLUGIN_AUTHOR}"
-            VALUE "OriginalFilename", "${PROJECT_NAME}"
-            VALUE "ProductName", "${PROJECT_NAME}"
+            VALUE "OriginalFilename", "${module_name}"
+            VALUE "ProductName", "${shown_name}"
             VALUE "ProductVersion", "${PROJECT_VERSION}"
         END
     END

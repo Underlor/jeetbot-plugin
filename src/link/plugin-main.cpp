@@ -1,0 +1,57 @@
+/*
+Jeetbot plugin for OBS Studio
+Copyright (C) 2026 Underlor
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
+// The second module, «JeetBot» (jeetbot-link), built and installed apart from the volume module.
+
+#include <obs-module.h>
+#include <plugin-support.h>
+
+#include "core/version.hpp"
+#include "shared/log.hpp"
+
+OBS_DECLARE_MODULE()
+OBS_MODULE_USE_DEFAULT_LOCALE("jeetbot-link", "en-US")
+
+const char jb_log_name[] = "jeetbot-link";
+
+// What OBS's plugin list shows in place of the file name.
+const char *obs_module_name(void)
+{
+	return "JeetBot";
+}
+
+const char *obs_module_description(void)
+{
+	return obs_module_text("Plugin.Description");
+}
+
+bool obs_module_load(void)
+{
+	// R120: the same rule as the volume module.
+	if (!jbm::obs_version_supported(obs_get_version())) {
+		jb_log(LOG_ERROR, "OBS %s is too old, 31.1.0 or newer is needed", obs_get_version_string());
+		return false;
+	}
+	jb_log(LOG_INFO, "loaded %s from %s", PLUGIN_VERSION, obs_get_module_binary_path(obs_current_module()));
+	return true;
+}
+
+void obs_module_unload(void)
+{
+	jb_log(LOG_INFO, "unloaded");
+}

@@ -31,15 +31,17 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs/bench_hooks.hpp"
 #include "obs/controller.hpp"
 #include "obs/events.hpp"
-#include "obs/log.hpp"
 #include "obs/mon_api.hpp"
 #include "obs/router.hpp"
 #include "obs/twin.hpp"
-#include "ui/dispatcher_qt.hpp"
+#include "shared/log.hpp"
 #include "ui/dock.hpp"
+#include "ui/reconcile_dispatcher_qt.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
+
+const char jb_log_name[] = "jeetbot";
 
 // What OBS's plugin list shows in place of the file name.
 const char *obs_module_name(void)
@@ -56,7 +58,7 @@ namespace {
 
 // Destroyed in obs_module_unload: the dispatcher first, while the controller and the router that its pending calls
 // capture still exist, then the events, the router, then the controller.
-std::unique_ptr<QtDispatcher> g_ui;
+std::unique_ptr<QtReconcileDispatcher> g_ui;
 std::unique_ptr<Controller> g_controller;
 std::unique_ptr<Router> g_router;
 std::unique_ptr<Events> g_events;
@@ -95,7 +97,7 @@ bool obs_module_load(void)
 	log_banner();
 
 	// Dispatcher, controller, dock: in this order, on T-UI.
-	g_ui = std::make_unique<QtDispatcher>(
+	g_ui = std::make_unique<QtReconcileDispatcher>(
 		[] {
 			if (g_controller)
 				g_controller->reconcile_all();

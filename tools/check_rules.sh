@@ -12,6 +12,21 @@ out=$(grep -rn '#include <Q' src/obs src/core) && fail "Qt include in src/obs or
 # ... also not through a ui/ header
 out=$(grep -rnE '#include [<"]ui/' src/obs src/core) && fail "src/obs or src/core includes a ui/ header:" && echo "$out"
 
+# The linked module (src/link), the volume module and what they share.
+# src/link/core is pure: only standard headers, which have no dot and no slash, and its own.
+out=$(grep -rnE '^[[:space:]]*#[[:space:]]*include' src/link | grep '^src/link/core/' |
+  grep -vE 'include[[:space:]]*(<[a-z0-9_]+>|"link/core/[^"]+")') &&
+  fail "src/link/core includes something other than the standard library and itself:" && echo "$out"
+# only src/link/net talks to the network
+out=$(grep -rnE '#[[:space:]]*include[[:space:]]*[<"]curl/' src | grep -v '^src/link/net/') &&
+  fail "curl included outside src/link/net:" && echo "$out"
+# R119: the volume module takes nothing of the linked one and nothing of the network
+out=$(grep -rnE '#[[:space:]]*include[[:space:]]*[<"]([^>"]*/)?(link|curl)/' src/core src/obs src/ui src/plugin-main.cpp) &&
+  fail "the volume module includes link/ or curl/:" && echo "$out"
+# src/shared stands below both modules
+out=$(grep -rnE '#[[:space:]]*include[[:space:]]*[<"]([^>"]*/)?(link|core|obs|ui)/' src/shared) &&
+  fail "src/shared includes a folder of one of the modules:" && echo "$out"
+
 # the audio callback: no lock, no allocation, no logging, and exactly four libobs/os calls
 out=$(grep -nE 'malloc|new |blog|jb_log|mutex|lock' src/obs/tap_cb.cpp) && fail "src/obs/tap_cb.cpp has a forbidden word:" && echo "$out"
 calls=$(grep -ohE '\b(obs|os)_[a-z0-9_]+\(' src/obs/tap_cb.cpp | sort -u)
@@ -33,7 +48,7 @@ out=$(tools/check_rows.sh --all)
 out=$(tools/check_rows.sh tests/unit/state_test.cpp 1 2 3 4 5 6 7 8 9 10 12 13 14 15 19 22 31 32)
 [ -z "$out" ] || { fail "tools/check_rows.sh tests/unit/state_test.cpp:"; echo "$out"; }
 
-# the two locale files define the same keys
+# the two locale files of each module define the same keys
 out=$(tools/check_locale.sh) || { fail "tools/check_locale.sh:"; echo "$out"; }
 
 exit $bad

@@ -16,14 +16,12 @@
 #include "core/state.hpp"
 #include "obs/conflict_watch.hpp"
 #include "obs/twin.hpp"
+#include "shared/dispatcher.hpp"
 
-// Where the Qt side (or a test) lets the controller run things on the UI thread.
-struct Dispatcher {
-	virtual void post(std::function<void()>) = 0;               // any thread
-	virtual void set_tick_ms(int ms) = 0;                       // T-UI; period of the reconcile tick
-	virtual void post_after(int ms, std::function<void()>) = 0; // T-UI; one pending call, a new one replaces it
-	virtual void post_reconcile_all() = 0;                      // any thread; calls until it runs post one pass
-	virtual ~Dispatcher() = default;
+// This module's dispatcher: the controller also has a reconcile tick and a coalesced trigger behind it.
+struct ReconcileDispatcher : Dispatcher {
+	virtual void set_tick_ms(int ms) = 0;  // T-UI; period of the reconcile tick
+	virtual void post_reconcile_all() = 0; // any thread; calls until it runs post one pass
 };
 
 struct RowView {

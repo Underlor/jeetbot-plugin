@@ -27,9 +27,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs/bench_hooks.hpp"
 #include "obs/conflict_watch.hpp"
 #include "obs/default_device.hpp"
-#include "obs/log.hpp"
 #include "obs/outputs.hpp"
 #include "obs/twin.hpp"
+#include "shared/log.hpp"
 
 namespace {
 

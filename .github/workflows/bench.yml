@@ -38,7 +38,9 @@ jobs:
         run: JBM_BENCH_HOOKS=OFF BENCH_BUILD_ONLY=1 tests/bench/run.sh 31
 
       - name: Scan the binary without hooks
-        run: tools/scan_hooks.sh tests/bench/out/plugin/jeetbot/bin/64bit/jeetbot.so
+        run: >
+          tools/scan_hooks.sh tests/bench/out/plugin/jeetbot/bin/64bit/jeetbot.so
+          tests/bench/out/plugin/jeetbot-link/bin/64bit/jeetbot-link.so
 
       - name: Build with AddressSanitizer
         run: JBM_SANITIZE=ON BENCH_BUILD_ONLY=1 tests/bench/run.sh 31
@@ -58,7 +60,7 @@ jobs:
           BASE_REF: ${{ github.base_ref }}
           BEFORE: ${{ github.event.before }}
         run: |
-          paths=(src/obs tests/bench/run.sh tests/bench/entry.sh .github/workflows/bench.yml)
+          paths=(src/obs src/shared tests/bench/run.sh tests/bench/entry.sh .github/workflows/bench.yml)
           run=true
           case "$EVENT" in
             pull_request) base="origin/$BASE_REF" ;;
@@ -88,7 +90,7 @@ jobs:
 
       - name: Run the bench tests
         run: |
-          chmod +x tests/bench/out/plugin/jeetbot/bin/64bit/jeetbot.so
+          chmod +x tests/bench/out/plugin/*/bin/64bit/*.so
           BENCH_PREBUILT=1 tests/bench/run.sh ${{ matrix.series }}
 
       - name: Upload logs and screenshots
@@ -119,7 +121,7 @@ jobs:
 
       - name: Run the lifecycle tests under AddressSanitizer
         run: |
-          chmod +x tests/bench/out/plugin/jeetbot/bin/64bit/jeetbot.so
+          chmod +x tests/bench/out/plugin/*/bin/64bit/*.so
           BENCH_PREBUILT=1 JBM_SANITIZE=ON tests/bench/run.sh ${{ matrix.series }} \
             -k "remove_while_playing_x20 or collection_switch_x10 or clean_exit or teardown_races or check_input_removed_mid_test"
 

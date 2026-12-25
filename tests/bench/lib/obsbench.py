@@ -301,7 +301,7 @@ class Bench:
 
     def restart_obs(self, env=None, quit=True):
         """Quits OBS (SIGINT; kill with quit=False) and starts it again with the config kept. `env` adds variables for
-        that start only."""
+        that start only; {"JBB_ONLY": <module>} loads one of the two modules alone (entry.sh)."""
         if obs_running():
             if quit:
                 self.stop_obs()
@@ -496,7 +496,7 @@ class Bench:
 
     # ---- leak baseline -----------------------------------------------------------------------------------------
     def baseline_leaks(self):
-        """Leak count in the OBS log of a run of this image without the plugin (11 in some images, not 0), cached for
+        """Leak count in the OBS log of a run of this image without our modules (11 in some images, not 0), cached for
         the session. Leaves OBS stopped."""
         if self._baseline_leaks is None:
             self.restart_obs(env={"JBB_NO_PLUGIN": "1"})

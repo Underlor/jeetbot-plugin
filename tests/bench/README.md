@@ -9,7 +9,7 @@ tests/bench/run.sh <31|32|33|30> [--local] [pytest args]
 tests/bench/run.sh 32 -k passive
 ```
 
-`run.sh` builds the image of that OBS version (`jeetbot-bench:<version>`), builds the plugin (`jeetbot-bench-build`), runs
+`run.sh` builds the image of that OBS version (`jeetbot-bench:<version>`), builds the two modules (`jeetbot-bench-build`), runs
 the tests in a container and copies `junit.xml`, the OBS logs and the screenshots to `tests/bench/out/<series>/`.
 Without `--local` it runs `-m "not local"`, which is the CI set; with `--local` the tests marked `local`. Environment:
 `BENCH_PREFIX` (container name prefix, default `jbb`), `JBM_BENCH_HOOKS` (`ON` by default; `OFF` builds the plugin
@@ -32,11 +32,12 @@ host with nothing else running.
 The package URLs and sha256 digests are in `versions.sh`; the Dockerfile checks the digest. For 30.2.3 the release does not
 publish digests, so the one pinned is that of the file downloaded from the release.
 
-## Plugin binary
+## Module binaries
 
-One Linux binary is built once, in `jeetbot-bench-build` (the 31.1.2 image plus a toolchain, `Dockerfile.build`), with the
-bench hooks, and mounted into every image at `/plugins/jeetbot/{bin/64bit,data}`. `entry.sh` links it into
-`~/.config/obs-studio/plugins/`. The binary is never released.
+The repository builds two OBS modules, `jeetbot` and `jeetbot-link`. Their Linux binaries are built once, in
+`jeetbot-bench-build` (the 31.1.2 image plus a toolchain, `Dockerfile.build`), with the bench hooks, and mounted into every
+image at `/plugins/<module>/{bin/64bit,data}`. `entry.sh` links both into `~/.config/obs-studio/plugins/`, or one of them
+for a start with `JBB_ONLY=<module>` (`test_two_modules.py`, R119). The binaries are never released.
 
 Qt: the plugin links Qt 6, built here against 6.4.2 (ubuntu 24.04) while the 33.0.3 image has 6.10.2. The binary has to
 load there. Checked so far: until the dock exists the plugin does not use Qt, so a probe library linking `QWidget`,
@@ -57,8 +58,8 @@ newer ignore `SetProfileParameter(Output/Mode)` at runtime. The scene collection
 Audio; OBS 31 re-adds it, so there the seed carries it muted (a muted capture is not live, an unmuted one matches the
 monitoring device). Every test starts from this seed and ends with OBS quit by SIGINT; `conftest.py` then checks the log:
 no `Not all sources were cleared`, the leak count equal to a run of the same image without the plugin, equal counts of
-`twin created` and `twin released`, no audio-buffering line naming a `(Jeetbot)` source, no `[jeetbot]` error line, exit
-code 0.
+`twin created` and `twin released`, no audio-buffering line naming a `(Jeetbot)` source, no `[jeetbot]` or
+`[jeetbot-link]` error line, exit code 0.
 
 When OBS does not quit within 60 s of the SIGINT, the fixture saves the stacks of all its threads (`gdb`, hence
 `--cap-add SYS_PTRACE` in `run.sh`) and `wchan`/`stat` of every thread to `exit-hang-<test>.txt` next to `obs.log`, then

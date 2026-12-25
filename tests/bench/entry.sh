@@ -2,7 +2,8 @@
 # Container entrypoint (user obs): Xvfb, PulseAudio with the null sinks "mon" (default, the monitoring device) and
 # "mon2", then a supervisor that starts, stops and kills OBS on command so that tests can restart it with the config kept.
 # Commands are lines written to /tmp/obsctl:
-#   start [VAR=value ...]   start OBS with these variables added for this start only (no-op while OBS runs)
+#   start [VAR=value ...]   start OBS with these variables added for this start only (no-op while OBS runs);
+#                           JBB_NO_PLUGIN=1 loads none of our modules, JBB_ONLY=<module> only that one
 #   stop                    SIGINT, the clean quit (SIGTERM kills OBS without a leak report)
 #   kill                    SIGKILL
 # State: /tmp/obs.log (log of the current start, earlier ones are /tmp/obs.log.<n>), /tmp/obs.exit (exit status of the
@@ -45,11 +46,15 @@ start_obs() {
   GEN=$((GEN + 1))
   rm -f /tmp/obs.exit
   mkdir -p "$CONFIG/plugins"
-  rm -f "$CONFIG/plugins/jeetbot"
+  rm -f "$CONFIG/plugins/jeetbot" "$CONFIG/plugins/jeetbot-link"
   # plugins mounted at /plugins/<name>/{bin/64bit,data} are linked into the per-user plugin dir; JBB_NO_PLUGIN=1 starts a
-  # run without ours (the leak baseline)
+  # run without ours (the leak baseline), JBB_ONLY=<name> with that one alone
   if ! printf '%s\n' "$@" | grep -qx 'JBB_NO_PLUGIN=1'; then
-    for p in /plugins/*; do [ -e "$p" ] && ln -sfn "$p" "$CONFIG/plugins/$(basename "$p")"; done
+    only=$(printf '%s\n' "$@" | sed -n 's/^JBB_ONLY=//p')
+    for p in /plugins/*; do
+      name=$(basename "$p")
+      [ -e "$p" ] && [ "${only:-$name}" = "$name" ] && ln -sfn "$p" "$CONFIG/plugins/$name"
+    done
   fi
   [ -e /tmp/obs.log ] && mv /tmp/obs.log "/tmp/obs.log.$((GEN - 1))"
   [ -e /tmp/obs.crash ] && mv /tmp/obs.crash "/tmp/obs.crash.$((GEN - 1))"

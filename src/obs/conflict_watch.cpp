@@ -7,7 +7,7 @@
 #include "obs/bench_hooks.hpp"
 #include "obs/default_device.hpp"
 #include "obs/handler_gate.hpp"
-#include "obs/log.hpp"
+#include "shared/log.hpp"
 
 namespace {
 

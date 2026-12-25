@@ -6,6 +6,7 @@
 !/build-aux
 !/cmake
 !/data
+!/data-link
 !/src
 !/deps
 !/docs

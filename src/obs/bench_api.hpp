@@ -23,6 +23,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 // Bench builds only (JBM_BENCH_HOOKS). Registers the obs-websocket vendor the bench tests drive the plugin
 // through. Call it from obs_module_post_load; the objects must outlive the websocket server.
-void bench_api_register(Controller &controller, Router &router, Dispatcher &ui);
+void bench_api_register(Controller &controller, Router &router, ReconcileDispatcher &ui);
 // Unregisters the requests and drops the pointers; handlers answer "unloaded" afterwards. First step of unload.
 void bench_api_unregister();

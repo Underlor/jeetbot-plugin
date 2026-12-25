@@ -1,6 +1,6 @@
 #!/bin/bash
 # usage: tests/bench/run.sh <31|32|33|30> [--local] [pytest args]
-# Builds the images and the plugin binary, runs the bench tests of that OBS version in a container and copies junit.xml,
+# Builds the images and the two module binaries, runs the bench tests of that OBS version in a container and copies junit.xml,
 # the OBS logs and the screenshots to tests/bench/out/<ver>/. Without --local only tests not marked `local` run (what CI
 # runs); with it, only the `local` ones (timing tests, for a host with nothing else running).
 # Environment: BENCH_PREFIX (container name prefix, default jbb), JBM_BENCH_HOOKS (ON|OFF, default ON), JBM_SANITIZE
@@ -75,7 +75,8 @@ NAME="$PREFIX-$SEL-$$"
 cleanup() { docker rm -f "$NAME" > /dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker run -d --name "$NAME" --shm-size 512m --cap-add SYS_PTRACE -e BENCH_OBS_SERIES="$SEL" ${RUN_ENV[@]+"${RUN_ENV[@]}"} \
-  -v "$OUT/plugin/jeetbot:/plugins/jeetbot:ro" -v "$HERE:/bench:ro" "$IMAGE" > /dev/null
+  -v "$OUT/plugin/jeetbot:/plugins/jeetbot:ro" -v "$OUT/plugin/jeetbot-link:/plugins/jeetbot-link:ro" \
+  -v "$HERE:/bench:ro" "$IMAGE" > /dev/null
 
 rc=0
 if [ -n "${BENCH_CMD:-}" ]; then

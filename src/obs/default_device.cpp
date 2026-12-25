@@ -1,6 +1,6 @@
 #include "obs/default_device.hpp"
 
-#include "obs/log.hpp"
+#include "shared/log.hpp"
 
 #include <cstring>
 

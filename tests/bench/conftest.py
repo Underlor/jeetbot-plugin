@@ -11,7 +11,7 @@ SHOTS = "/tmp/shots"
 
 @pytest.fixture(scope="session")
 def bench():
-    """The bench of this container. The leak count of a run without the plugin is taken first."""
+    """The bench of this container. The leak count of a run without our modules is taken first."""
     b = Bench()
     b.baseline_leaks()
     os.makedirs(SHOTS, exist_ok=True)
@@ -44,7 +44,7 @@ def check_log(bench, exit_code):
     for ln in text.splitlines():
         if "(Jeetbot)" in ln and ("milliseconds of audio buffering" in ln or "Max audio buffering reached" in ln):
             raise AssertionError(f"audio buffering caused by a twin: {ln}")
-        assert not ln.startswith("error: [jeetbot]"), ln
+        assert not ln.startswith(("error: [jeetbot]", "error: [jeetbot-link]")), ln
     if not bench.killed:
         assert exit_code == 0, f"OBS exit code {exit_code} after SIGINT\n{obsbench.crash_report()}".rstrip()
         assert leak_count(text) == bench.baseline_leaks(), "memory leaks differ from the run without the plugin"

@@ -25,8 +25,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs/config.hpp"
 #include "obs/conflict_watch.hpp"
 #include "obs/default_device.hpp"
-#include "obs/log.hpp"
 #include "obs/outputs.hpp"
+#include "shared/log.hpp"
 
 #include <algorithm>
 
@@ -150,7 +150,7 @@ bool save(config_t *profile)
 
 } // namespace
 
-Router::Router(Dispatcher &ui, Controller &controller)
+Router::Router(ReconcileDispatcher &ui, Controller &controller)
 	: ui_(ui),
 	  controller_(controller),
 	  test_(ui, [this](bool on) {

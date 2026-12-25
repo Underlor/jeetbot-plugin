@@ -30,7 +30,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "core/gain.hpp"
 #include "obs/bench_hooks.hpp"
-#include "obs/log.hpp"
+#include "shared/log.hpp"
 
 // Test code called by our own tests: no input hardening. The refusals come from plan_action.
 
@@ -42,7 +42,7 @@ namespace {
 std::mutex g_mutex;
 Controller *g_controller = nullptr;
 Router *g_router = nullptr;
-Dispatcher *g_ui = nullptr;
+ReconcileDispatcher *g_ui = nullptr;
 obs_websocket_vendor g_vendor = nullptr;
 
 const char *const kRequests[] = {"monitor_get_state", "monitor_set_source", "test_set_monitoring_device",
@@ -363,7 +363,7 @@ void test_answer(obs_data_t *request, obs_data_t *response, void *)
 
 } // namespace
 
-void bench_api_register(Controller &controller, Router &router, Dispatcher &ui)
+void bench_api_register(Controller &controller, Router &router, ReconcileDispatcher &ui)
 {
 	{
 		std::lock_guard<std::mutex> lock(g_mutex);

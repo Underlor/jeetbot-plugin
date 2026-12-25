@@ -7,7 +7,7 @@
 #include <string>
 
 #include "obs/bench_hooks.hpp"
-#include "obs/log.hpp"
+#include "shared/log.hpp"
 
 namespace {
 

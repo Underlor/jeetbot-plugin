@@ -1,7 +1,7 @@
 #!/bin/bash
 # usage: scan_hooks.sh <binary>...
-# A release binary must not carry the test interface: prints each string of the list that the binary contains and
-# exits 1 when there is one. Silent otherwise. grep -a, so it runs wherever bash does.
+# A release binary, of either module, must not carry the test interface: prints each string of the list that the binary
+# contains and exits 1 when there is one. Silent otherwise. grep -a, so it runs wherever bash does.
 set -u
 strings=(
   jeetbot_bench

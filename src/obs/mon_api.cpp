@@ -1,6 +1,6 @@
 #include "obs/mon_api.hpp"
 
-#include "obs/log.hpp"
+#include "shared/log.hpp"
 
 #ifdef _WIN32
 #include <windows.h>

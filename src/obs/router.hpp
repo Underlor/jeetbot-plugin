@@ -45,7 +45,7 @@ public:
 		AskAnswer, // waits for "heard it?"
 	};
 
-	Router(Dispatcher &ui, Controller &controller);
+	Router(ReconcileDispatcher &ui, Controller &controller);
 	~Router();
 
 	Router(const Router &) = delete;
@@ -110,7 +110,7 @@ private:
 	bool can_route();
 	void set_step(Step s);
 
-	Dispatcher &ui_;
+	ReconcileDispatcher &ui_;
 	Controller &controller_;
 	SelfTest test_;
 	jbm::ResultStore results_;

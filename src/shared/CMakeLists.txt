@@ -1,0 +1,10 @@
+# What both modules use. A static library linked into each module, so each module has its own copy of its globals.
+add_library(jb_shared STATIC dispatcher_qt.cpp json_store.cpp)
+target_include_directories(jb_shared PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/..)
+target_compile_features(jb_shared PUBLIC cxx_std_17)
+target_link_libraries(jb_shared PUBLIC OBS::libobs Qt6::Core)
+set_target_properties(jb_shared PROPERTIES POSITION_INDEPENDENT_CODE ON)
+if(JBM_SANITIZE)
+  target_compile_options(jb_shared PUBLIC -fsanitize=address)
+  target_link_options(jb_shared PUBLIC -fsanitize=address)
+endif()
