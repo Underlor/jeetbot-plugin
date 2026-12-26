@@ -4,7 +4,7 @@
 # the bench hooks (JBM_BENCH_HOOKS=ON) because the bench drives the plugin through them; they are never released.
 set -eu
 HOOKS=${JBM_BENCH_HOOKS:-ON}
-cmake -S /src -B /build -G Ninja -DCMAKE_PREFIX_PATH=/usr/local -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+cmake -S /src -B /build -G Ninja -DCMAKE_PREFIX_PATH="/usr/local;/opt/curl" -DCMAKE_BUILD_TYPE=RelWithDebInfo \
   -DJBM_BUILD_TESTS=OFF -DJBM_BENCH_HOOKS="$HOOKS" -DJBM_SANITIZE="${JBM_SANITIZE:-OFF}" > /build/configure.log
 cmake --build /build
 # Updated in place and a binary replaced only when it changed: containers of other runs have /out/<module> mounted.
@@ -15,3 +15,8 @@ lay_out() { # <module> <data folder in /src>
 }
 lay_out jeetbot data
 lay_out jeetbot-link data-link
+# the socket code of the «JeetBot» module as a program of its own, for test_link_socket.py
+mkdir -p /out/link-probe
+if [ "$HOOKS" = ON ]; then
+  install -m 755 /build/tests/bench/probe/link_probe /build/tests/bench/probe/bad_net.so /out/link-probe/
+fi

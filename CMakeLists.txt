@@ -83,10 +83,17 @@ if(JBM_SANITIZE)
   target_link_options(jeetbot-link PRIVATE -fsanitize=address)
 endif()
 
+# The network side of «JeetBot»; that module alone links libcurl.
+add_subdirectory(src/link/net)
+target_link_libraries(jeetbot-link PRIVATE jbl_net)
+
 if(JBM_BENCH_HOOKS)
   target_compile_definitions(${CMAKE_PROJECT_NAME} PRIVATE JBM_BENCH_HOOKS=1)
   target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/obs/bench_api.cpp src/obs/bench_hooks.cpp)
   target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE deps)
+  if(UNIX AND NOT APPLE)
+    add_subdirectory(tests/bench/probe)
+  endif()
 endif()
 
 if(JBM_BUILD_TESTS)

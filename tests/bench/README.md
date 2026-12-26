@@ -97,6 +97,21 @@ signals itself, in `asan.*`.
   read before and 2 s after. Writes `out/stall-<ver>/trials.csv` and `summary.txt`; the kinds are listed in the file.
 - `tools/analyze_tracks.py file.mkv` runs the same click analyzer on any recording.
 
+## The socket of the «JeetBot» module
+
+`test_link_socket.py` runs without OBS, in the 31 series only. `probe/link_probe.cpp` is the module's own network code
+(`src/link/net`) as a program, built with the bench hooks and mounted at `/probe`; its "microphone" numbers every 100 ms of
+sound. `fake_link_server.py` is the server (Socket.IO over TLS with a test authority the probe trusts through
+`SSL_CERT_FILE`, the real server's audio rate guard, scripted answers). `lib/link_probe.py` drives the probe and has a TCP
+proxy for the bad networks: refused, stalled (the client's sends block), slower than the audio and silently dead.
+`probe/bad_net.c` is preloaded where a test needs a name look-up that hangs, a small send buffer (so that messages leave in
+pieces; over TLS a frame still goes whole, so that test also runs without it) or a socket that takes nothing more.
+
+The libcurl of Ubuntu 24.04 has no WebSocket, so `Dockerfile.build` builds curl 8.12.1 (the version OBS ships on Windows)
+from its release tarball into `/opt/curl`, as a static library. It is linked into `jeetbot-link` with its symbols hidden:
+OBS keeps the system's libcurl, the module cannot be bound to it (`test_two_modules.py`), and the bench images need no
+curl of their own.
+
 ## Rules for tests
 
 - No wall-clock assert in a test that runs in CI: poll with `wait_until` / `wait_state`; "by a trigger, not by the tick" is

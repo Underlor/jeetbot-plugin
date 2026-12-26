@@ -76,6 +76,7 @@ cleanup() { docker rm -f "$NAME" > /dev/null 2>&1 || true; }
 trap cleanup EXIT
 docker run -d --name "$NAME" --shm-size 512m --cap-add SYS_PTRACE -e BENCH_OBS_SERIES="$SEL" ${RUN_ENV[@]+"${RUN_ENV[@]}"} \
   -v "$OUT/plugin/jeetbot:/plugins/jeetbot:ro" -v "$OUT/plugin/jeetbot-link:/plugins/jeetbot-link:ro" \
+  -v "$OUT/plugin/link-probe:/probe:ro" \
   -v "$HERE:/bench:ro" "$IMAGE" > /dev/null
 
 rc=0

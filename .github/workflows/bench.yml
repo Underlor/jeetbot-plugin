@@ -90,7 +90,7 @@ jobs:
 
       - name: Run the bench tests
         run: |
-          chmod +x tests/bench/out/plugin/*/bin/64bit/*.so
+          chmod +x tests/bench/out/plugin/*/bin/64bit/*.so tests/bench/out/plugin/link-probe/link_probe
           BENCH_PREBUILT=1 tests/bench/run.sh ${{ matrix.series }}
 
       - name: Upload logs and screenshots

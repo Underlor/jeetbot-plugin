@@ -2,10 +2,35 @@
 # /usr/local/include/obs and the CMake packages of libobs, obs-frontend-api and obs-websocket-api under
 # /usr/local/lib/x86_64-linux-gnu/cmake, so the plugin is configured with -DCMAKE_PREFIX_PATH=/usr/local.
 # The binary built here is mounted into every bench image (build-plugin.sh).
-FROM jeetbot-bench:31.1.2
+FROM jeetbot-bench:31.1.2 AS toolchain
 USER root
 RUN apt-install.sh \
     build-essential cmake ninja-build qt6-base-dev libxkbcommon-dev libvulkan-dev libsimde-dev \
     clang-format git \
  && rm -rf /var/lib/apt/lists/*
+RUN apt-install.sh libssl-dev && rm -rf /var/lib/apt/lists/*
+
+# The «JeetBot» module needs libcurl with WebSocket, which the libcurl of Ubuntu 24.04 (8.5.0) has not. So the version OBS
+# ships on Windows is built here from its release tarball, as a static library with OpenSSL and the system's certificate
+# store. Linked into the module with its symbols hidden (see CMakeLists.txt), it never meets the libcurl OBS itself has
+# loaded.
+FROM toolchain AS curl
+ARG CURL_VERSION=8.12.1
+ARG CURL_SHA256=0341f1ed97a26c811abaebd37d62b833956792b7607ea3f15d001613c76de202
+RUN curl -fsSL -o /tmp/curl.tar.xz "https://curl.se/download/curl-$CURL_VERSION.tar.xz" \
+ && echo "$CURL_SHA256  /tmp/curl.tar.xz" | sha256sum -c - \
+ && tar -xf /tmp/curl.tar.xz -C /tmp \
+ && cmake -S "/tmp/curl-$CURL_VERSION" -B /tmp/curl-build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/opt/curl -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
+    -DBUILD_SHARED_LIBS=OFF -DBUILD_STATIC_LIBS=ON -DBUILD_CURL_EXE=OFF -DBUILD_TESTING=OFF \
+    -DHTTP_ONLY=ON -DCURL_DISABLE_WEBSOCKETS=OFF -DENABLE_THREADED_RESOLVER=ON \
+    -DCURL_USE_OPENSSL=ON -DCURL_CA_BUNDLE=none -DCURL_CA_PATH=none -DCURL_CA_FALLBACK=ON \
+    -DCURL_ZLIB=OFF -DCURL_BROTLI=OFF -DCURL_ZSTD=OFF -DCURL_USE_LIBPSL=OFF -DCURL_USE_LIBSSH2=OFF \
+    -DUSE_NGHTTP2=OFF -DUSE_LIBIDN2=OFF \
+ && cmake --build /tmp/curl-build \
+ && cmake --install /tmp/curl-build \
+ && rm -rf /tmp/curl.tar.xz /tmp/curl-build "/tmp/curl-$CURL_VERSION"
+
+FROM toolchain
+COPY --from=curl /opt/curl /opt/curl
 USER obs

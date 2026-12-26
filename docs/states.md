@@ -81,12 +81,13 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R71 | The «JeetBot» module is installed and not linked to an account: it opens no connection, listens to no source, and its dock offers «Connect». | unit, bench |
 | R72 | Linked, the switch on, no stream: nothing is connected and the status says it is waiting for the stream. When OBS starts, the sign-in is renewed once, so a lost link shows before the stream and its 30 days start again. | unit, bench |
 | R73 | A stream starts: the connection opens and the microphone is sent. The status says it is listening once the server has accepted the audio. | unit, bench |
-| R74 | The last stream stops: nothing the microphone hears from that moment is sent, and the connection closes within 2 seconds. With a stream delay this is the moment you press «Stop», although OBS goes on sending the delayed part. | unit, bench |
+| R74 | The last stream stops: nothing the microphone hears from that moment is sent, and the connection closes within 2 seconds. With a stream delay this is the moment you press «Stop», although OBS goes on sending the delayed part. Sound also stops by itself when the OBS window hangs for 3 seconds. | unit, bench |
 | R75 | A recording, the replay buffer or the virtual camera without a stream is not a stream: nothing is sent. | unit, bench |
 | R76 | Several stream outputs at once (multistream): listening goes on while at least one of them is running. | unit |
 | R77 | OBS reconnects to the streaming service by itself: the stream output stays active and listening goes on. | manual |
 | R78 | Viewers do not hear the microphone (muted, push-to-talk not pressed, fader all the way down, not in the program, «Monitor Only», or on no audio track of the stream): silence is sent in its place, the session stays, and the dock says the microphone is muted in OBS. | unit, bench |
 | R79 | The switch is turned off during a stream: listening stops at once, as in R74. | unit, bench |
+| R80 | OBS is closed while the plugin is listening or still connecting: closing does not wait for the network and takes less than 2 s. | bench |
 | R81 | «Check» without a stream: the plugin listens for 5 minutes, or until the button is pressed again, and shows the recognised phrase. Mute and program rules of R78 apply, the audio track rule does not. | unit, bench |
 | R82 | A stream starts during a check: listening goes on without a gap and now belongs to the stream; the check is over. | unit, bench |
 | R83 | During a stream there is nothing to check: the dock shows the live phrase in place of the «Check» button. | unit |
@@ -97,14 +98,19 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R88 | The microphone device is unplugged and OBS gets nothing from it: the plugin sends silence, so the session stays. | unit, bench |
 | R89 | Two or more microphones and none chosen yet: nothing is sent and the dock asks to choose one. The only microphone is chosen without a question. | unit |
 | R90 | The connection drops: the plugin reconnects after 1, 2, 4, 8, 16, then every 30 seconds, and sends the last 5 seconds of audio first. | unit, bench |
-| R93 | `jeetbot.cc` cannot be reached: after 3 failed attempts in a row the plugin uses `jeetbot.app`, and goes back by the same rule. The linking page opens on the same name. | unit, bench |
+| R91 | The network dies without closing the connection: noticed in at most 45 s, usually in about 10 s, and then as R90. | bench |
+| R92 | The server restarts or ends the plugin's session: as R90. | bench |
+| R93 | `jeetbot.cc` cannot be reached: after 3 failed attempts in a row the plugin uses `jeetbot.app`, and goes back by the same rule. The linking page opens on the same name. An answer, even a refusal, does not count as unreachable. | unit, bench |
+| R94 | The server's certificate does not pass the check, for example behind an antivirus or a proxy that Windows does not trust: nothing is sent, and the plugin never goes on without the check. | bench |
 | R95 | Recognition is unavailable, or the server does not answer within 15 seconds: the plugin tries again, waiting longer each time, and the status says so. | unit, bench |
 | R96 | The account's plan has no subtitles: the dock says so with a link to the plans, and the plugin does not try again before the next stream, a check, or 10 minutes. | unit |
 | R97 | Subtitles are switched off for everyone: as R96, with its own text. | unit |
 | R98 | The plugin is too old for the server: it does not try again, and the dock shows the download link. | unit |
 | R99 | A newer version exists: the dock shows one line with a link, and nothing else changes. | unit |
+| R100 | The recognition language is changed on the site while listening: recognition starts again by itself. | bench |
 | R108 | While linking, you refuse on the site or the code expires: the dock says which, and the plugin stays not linked. | unit, bench |
 | R109 | The sign-in expires, or another copy of OBS renews it, during a stream: nothing happens. The next connection renews it first. | bench |
+| R110 | The server stops accepting the access token: the plugin gets a new one and signs in again at once; if that is refused too, it waits before the next attempt. | bench |
 | R111 | Renewing the sign-in fails because of the network, or the answer is lost: the account stays linked and the plugin tries again. | unit, bench |
 | R112 | Two copies of OBS share one settings folder: both stay linked, and only one of them listens at a time. | bench |
 | R115 | The file with the sign-in is broken or comes from another Windows user: the plugin counts as not linked. It cannot be written: the link works until OBS closes, and the dock says to link again after a restart. | unit, manual |

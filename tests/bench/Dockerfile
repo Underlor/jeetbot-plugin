@@ -28,6 +28,8 @@ RUN apt-install.sh \
  # gdb attaches as the non-root user obs: where kernel.yama.ptrace_scope is 1 (hosted runners) that takes the capability
  # in the file, on top of `--cap-add SYS_PTRACE` in run.sh
  && setcap cap_sys_ptrace+eip "$(readlink -f /usr/bin/gdb)"
+# the fake «JeetBot» server (fake_link_server.py), at the versions of the real one; its own layer keeps the big one above
+RUN pip3 install --break-system-packages python-socketio==5.16.3 uvicorn==0.39.0 websockets==15.0.1
 # ubuntu:26.04 ships a default user "ubuntu" that may own uid 1000; create obs with whatever uid is free
 RUN useradd -m -s /bin/bash -G audio obs
 COPY assets /opt/bench-assets

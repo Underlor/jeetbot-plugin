@@ -22,6 +22,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <plugin-support.h>
 
 #include "core/version.hpp"
+#include "link/net/curl_global.hpp"
 #include "shared/log.hpp"
 
 OBS_DECLARE_MODULE()
@@ -48,6 +49,7 @@ bool obs_module_load(void)
 		return false;
 	}
 	jb_log(LOG_INFO, "loaded %s from %s", PLUGIN_VERSION, obs_get_module_binary_path(obs_current_module()));
+	jb_log(LOG_INFO, "network: %s", jbl::curl_library().c_str());
 	return true;
 }
 
