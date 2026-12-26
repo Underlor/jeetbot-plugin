@@ -2,7 +2,21 @@
 
 ## Unreleased
 
-- "Volume for me" is now shown as "Jeetbot Volume": in the Plugin Manager of OBS 32 and newer and in its menu item, Tools → "Volume for me (Jeetbot Volume)". The plugin folder, the settings and the dock position stay.
+A second plugin, "JeetBot":
+
+- It links OBS to your account on jeetbot.cc by a code you confirm on the site, and gives the bot your microphone while you are live, for live subtitles, with no browser tab to keep open. A plan with subtitles is needed.
+- It sends the one source you chose, only while a stream is running, and only what viewers can hear: a muted microphone, a push-to-talk key that is up, a fader all the way down or a source that is not in the program goes out as silence. A recording, the replay buffer and the virtual camera are not a stream.
+- "Check" tries the microphone without a stream, for 5 minutes at most, and shows the recognised phrase.
+- Its dock (Docks → "JeetBot") says what it is doing: waiting for the stream, listening, muted in OBS, no connection. A lost connection comes back by itself. English and Russian.
+- "Disconnect account" ends the access; the sign-in is stored encrypted for your Windows user.
+
+Setup and packages:
+
+- The setup has a page with two boxes, "Jeetbot Volume" and "JeetBot". Each plugin works without the other; unticking one on a later run removes it and keeps its settings. The zips hold two folders, `jeetbot` and `jeetbot-link`.
+
+"Volume for me":
+
+- It is now shown as "Jeetbot Volume": in the Plugin Manager of OBS 32 and newer and in its menu item, Tools → "Volume for me (Jeetbot Volume)". The plugin folder, the settings and the dock position stay.
 
 ## 0.1.0 — 2026-12-09
 

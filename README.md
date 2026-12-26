@@ -1,8 +1,13 @@
 # Jeetbot plugin for OBS Studio
 
-A plugin for OBS Studio on Windows, licensed GPL-2.0. Its first feature, "Volume for me", gives each audio source its
-own monitoring level, the level you hear in your headphones, independent of the fader that sets what the stream gets.
-The plugin never changes what the stream gets.
+Two plugins for OBS Studio on Windows in one setup, licensed GPL-2.0. Each works without the other:
+
+- **Jeetbot Volume** ("Volume for me") gives each audio source its own monitoring level, the level you hear in your
+  headphones, independent of the fader that sets what the stream gets. It opens no network connection (R119).
+- **JeetBot** links OBS to your account on [jeetbot.cc](https://jeetbot.cc) and gives the bot your microphone while you
+  are live, for live subtitles, with no browser tab to keep open.
+
+Neither of them changes what the stream gets.
 
 User guide (Russian): [`docs/guide-ru.md`](docs/guide-ru.md). What the plugin does in each situation:
 [`docs/states.md`](docs/states.md). Changes: [`CHANGELOG.md`](CHANGELOG.md).
@@ -16,26 +21,29 @@ User guide (Russian): [`docs/guide-ru.md`](docs/guide-ru.md). What the plugin do
 
 Download one file from [Releases](https://github.com/Underlor/jeetbot-plugin/releases), close OBS Studio, then:
 
-- **Setup** (`jeetbot-<version>-windows-x64-setup.exe`), for an OBS Studio installed the usual way: run it. It puts
-  the plugin into `C:\ProgramData\obs-studio\plugins\jeetbot`, stops with a message if the installed OBS Studio is
-  older than 31.1, and replaces an older copy of the plugin in place when run again. English and Russian.
-- **Zip** (`jeetbot-<version>-windows-x64.zip`), the same without setup: copy the folder `jeetbot` from the zip into
-  `C:\ProgramData\obs-studio\plugins\` (create `plugins` if it is missing).
+- **Setup** (`jeetbot-<version>-windows-x64-setup.exe`), for an OBS Studio installed the usual way: run it and leave
+  ticked what you want, "Jeetbot Volume", "JeetBot" or both. They go to the folders `jeetbot` and `jeetbot-link` in
+  `C:\ProgramData\obs-studio\plugins`. Setup stops with a message if the installed OBS Studio is older than 31.1. Run
+  again, it replaces an older copy in place (R117) and removes a plugin you untick; its settings stay (R118). English
+  and Russian.
+- **Zip** (`jeetbot-<version>-windows-x64.zip`), the same without setup: copy the folders `jeetbot` and `jeetbot-link`,
+  or the one you want, from the zip into `C:\ProgramData\obs-studio\plugins\` (create `plugins` if it is missing).
 - **Portable zip** (`jeetbot-<version>-windows-x64-portable.zip`), for a portable OBS Studio, one unpacked from a zip
   with a `portable_mode.txt` in its folder: unpack it into the OBS folder, the one that holds the folders `bin` and
   `data`.
 
-The release also has `jeetbot-<version>-windows-x64-pdb.zip`, the debug symbols of the same DLL for reading crash
+The release also has `jeetbot-<version>-windows-x64-pdb.zip`, the debug symbols of the same DLLs for reading crash
 reports; it is not needed to install.
 
 An OBS Studio unpacked from a zip without `portable_mode.txt` is not portable: it loads plugins from `C:\ProgramData`
 and shares its settings with an installed OBS Studio, so it takes the setup or the zip.
 
-Then start OBS Studio: the dock is in Tools → "Volume for me (Jeetbot Volume)", and OBS 32 and newer list the plugin
-as "Jeetbot Volume" in Tools → "Plugin Manager". `README-install.txt` in both zips says the same in English and
-Russian.
+Then start OBS Studio. The dock "Volume for me" is in Tools → "Volume for me (Jeetbot Volume)", the dock "JeetBot" is in
+the Docks menu, and OBS 32 and newer list both plugins in Tools → "Plugin Manager". `README-install.txt` in both zips
+says the same in English and Russian.
 
-Each package holds the DLL twice, because the OBS versions look in different places, and each version loads one copy:
+Each package holds every DLL twice, because the OBS versions look in different places, and each version loads one copy.
+For `jeetbot`, and in the same way for `jeetbot-link`:
 
 | | OBS 33 | OBS 31.1 and 32 |
 |---|---|---|
@@ -50,14 +58,40 @@ OBS update.
 click "More info", then "Run anyway". Each release has `SHA256SUMS`; compare a file with it in PowerShell:
 `Get-FileHash .\jeetbot-<version>-windows-x64-setup.exe -Algorithm SHA256`.
 
-**Uninstall.** If you pressed "Fix" in the dock, first choose "Undo" in the dock's "⋯" menu, or pick the monitoring
-device yourself in Settings → Audio → Advanced: otherwise monitoring stays on the device "Fix" chose, as an ordinary
-OBS setting (R70). Then remove "Jeetbot for OBS Studio" in Windows Settings → Apps, which deletes
-`C:\ProgramData\obs-studio\plugins\jeetbot` and nothing else; for the zips, delete what you copied. Sources you heard
-at your own level are silent for you afterwards until you turn OBS monitoring on for them; the stream is unaffected
-(R39).
+**Uninstall.** If you pressed "Fix" in the dock "Volume for me", first choose "Undo" in its "⋯" menu, or pick the
+monitoring device yourself in Settings → Audio → Advanced: otherwise monitoring stays on the device "Fix" chose, as an
+ordinary OBS setting (R70). If you linked an account, choose "Disconnect account" in the "⋯" menu of the dock "JeetBot"
+(R114). Then remove "Jeetbot for OBS Studio" in Windows Settings → Apps, which deletes the folders `jeetbot` and
+`jeetbot-link` in `C:\ProgramData\obs-studio\plugins` and nothing else; for the zips, delete what you copied. Sources
+you heard at your own level are silent for you afterwards until you turn OBS monitoring on for them; the stream is
+unaffected (R39).
 
-## Use
+## JeetBot
+
+Press "Connect" in the dock: the page of JeetBot opens in your browser with a code. Check that it is the code in the dock
+and allow the access. The account has to own the channel (R113). With one microphone in OBS the plugin takes it; with
+several it asks for one (R89). From then on it works by itself: it starts to listen when a stream starts and ends when
+the stream stops (R73, R74). "Check" tries the microphone without a stream, for 5 minutes at most (R81).
+
+What leaves the computer, and when:
+
+- The sound of the one source you chose, after its filters, as 16 kHz mono, over an encrypted connection to `jeetbot.cc`
+  (or `jeetbot.app`, when the first cannot be reached; R93). The plugin never goes on without a valid certificate (R94).
+- Only while a stream is running and "Listen to the microphone on stream" is ticked, or while you check. A recording,
+  the replay buffer and the virtual camera are not a stream (R75).
+- Only what viewers can hear: while the microphone is muted, its push-to-talk key is up, its fader is all the way down,
+  or it is not in the program, silence goes out in its place (R78).
+- JeetBot turns the sound into text at once and does not store it; see the [privacy policy](https://jeetbot.cc/privacy).
+- Without a stream the plugin only renews its sign-in when OBS starts (R72). Not linked, it connects to nothing (R71).
+
+The sign-in is stored on your computer, encrypted for your Windows user, and lets the plugin do two things: read the name
+of your account and send the microphone. "Disconnect account" in the "⋯" menu ends it, and so does "Connected apps" on
+the site.
+
+A plan with subtitles is needed; without one the dock says so (R96). While the plugin listens, the microphone page of
+JeetBot in a browser cannot, and the plugin takes over from an open one (R101, R102).
+
+## Volume for me
 
 "Volume for me" lives in a dock (Tools → "Volume for me (Jeetbot Volume)"). A status band at the top says what the sound is
 doing and holds the one button that matters now; the quiet text on the button's line says whether it plays a sound
@@ -83,7 +117,7 @@ never above −30 dBFS: room noise that a gate keeps out does not leave the inpu
 be heard without its filters, the band says "Not checked: "…" is behind its filters": turn its filters off for the
 check, click "Check and set up", then turn them back on (R59).
 
-## Limits
+### Limits
 
 - **Desktop Audio.** When a capture records the device you monitor on (Desktop Audio in the default setup), your own
   level would reach the stream a second time, so it pauses (R31) until "Fix" moves monitoring or you follow the manual
@@ -107,7 +141,7 @@ check, click "Check and set up", then turn them back on (R59).
   picture the way OBS's own monitoring is; viewers are unaffected (R44).
 - An Audio Monitor filter on a source plays it by itself, so with the plugin on as well you may hear it twice; the row
   shows an amber sign (R50).
-- Linux: the plugin builds and is tested there, but is not released. On Linux some starts begin with a constant extra
+- Linux: both plugins build and are tested there, but are not released. On Linux some starts begin with a constant extra
   delay that "Restart sound" removes (R46).
 
 ## Build

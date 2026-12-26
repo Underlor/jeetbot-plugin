@@ -2,7 +2,7 @@
 
 What the plugin does in each situation. A row id (`R1`, `R2`, ...) never changes and is never reused; a row that is no longer in use stays in the table marked "retired". Tests and code comments cite rows by id.
 
-"Checked by": `unit` (a unit test of the decision logic), `bench` (an automated test against a real OBS on Linux), `manual` (by hand on Windows), `guide` (behaviour the user guide has to explain).
+"Checked by": `unit` (a unit test of the decision logic), `bench` (an automated test against a real OBS on Linux), `manual` (by hand on Windows), `guide` (behaviour the user guide has to explain), `server` (a test of the JeetBot server, outside this repository).
 
 Words used below: the "ear" is the per-source tick in the dock, for monitoring at the plugin's own level; STOCK is OBS's own monitoring; OWN is the plugin's own level for that source; "stream" is what goes to the recording and the stream tracks.
 
@@ -108,7 +108,13 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R98 | The plugin is too old for the server: it does not try again, and the dock shows the download link. | unit |
 | R99 | A newer version exists: the dock shows one line with a link, and nothing else changes. | unit |
 | R100 | The recognition language is changed on the site while listening: recognition starts again by itself. | bench |
+| R101 | The microphone page of JeetBot listens in a browser, and the plugin starts: the plugin takes over, and the page says that the plugin in OBS is listening. | server, guide |
+| R102 | The plugin listens, and the microphone page is opened: the page does not listen and says that the plugin in OBS does. | server, guide |
+| R103 | The plugin comes back after a lost connection while the server still holds the old one: it goes on listening at once, and the old session ends. | server |
 | R104 | Two computers, or two copies of OBS, with the same account go live: the first one is listened to; the second is told that another OBS of this account is already listening, and tries again, so it takes over when the first stops. | bench |
+| R105 | A stream starts while the server cannot tell who is listening: nothing is sent, and the plugin tries again as in R95. | server |
+| R106 | The server loses that knowledge for a moment during a session: listening goes on. | server |
+| R107 | A session stalls so long that another OBS of the account has taken over: the stalled one ends, and two never listen at once. | server |
 | R108 | While linking, you refuse on the site or the code expires: the dock says which, and the plugin stays not linked. | unit, bench |
 | R109 | The sign-in expires, or another copy of OBS renews it, during a stream: nothing happens. The next connection renews it first. | unit, bench |
 | R110 | The server stops accepting the access token: the plugin gets a new one and signs in again at once; if that is refused too, it waits before the next attempt. If the access was disconnected on the site (or the plugin was not used for 30 days), the sign-in cannot be renewed: the plugin forgets it and says the account is disconnected, link it again. | unit, bench |
@@ -118,5 +124,7 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R114 | «Disconnect account»: the session ends, the sign-in is revoked on the server, and its file is deleted, also when the server does not answer. | unit, bench |
 | R115 | The file with the sign-in is broken or comes from another Windows user: the plugin counts as not linked and sets the file aside as `.bad`. It cannot be opened just now, for example while an antivirus holds it: it is left as it is and read at the next start. It cannot be written: the link works until OBS closes, and the dock says to link again after a restart. | unit, bench, manual |
 | R116 | The account is linked again to another channel during a stream: listening to the old one ends first, and the new session belongs to the new channel. | bench |
+| R117 | Setup over a version that had only «Jeetbot Volume»: it is updated in place, its settings and its dock's position stay, and the page with the two modules shows both ticked. | manual |
+| R118 | A module is unticked on a later run of setup: it leaves OBS, the other one stays, and its settings in your profile are kept. | manual |
 | R119 | The two modules, «Jeetbot Volume» (your own level in the headphones) and «JeetBot», are installed apart. With only one of them installed, it works on its own. The «Jeetbot Volume» module opens no network connection, with or without the other. | bench, manual |
 | R120 | OBS older than 31.1: a module copied in by hand writes one line to the log and does nothing; the installer refuses, as before. | unit, manual |
