@@ -108,6 +108,7 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R98 | The plugin is too old for the server: it does not try again, and the dock shows the download link. | unit |
 | R99 | A newer version exists: the dock shows one line with a link, and nothing else changes. | unit |
 | R100 | The recognition language is changed on the site while listening: recognition starts again by itself. | bench |
+| R104 | Two computers, or two copies of OBS, with the same account go live: the first one is listened to; the second is told that another OBS of this account is already listening, and tries again, so it takes over when the first stops. | bench |
 | R108 | While linking, you refuse on the site or the code expires: the dock says which, and the plugin stays not linked. | unit, bench |
 | R109 | The sign-in expires, or another copy of OBS renews it, during a stream: nothing happens. The next connection renews it first. | unit, bench |
 | R110 | The server stops accepting the access token: the plugin gets a new one and signs in again at once; if that is refused too, it waits before the next attempt. If the access was disconnected on the site (or the plugin was not used for 30 days), the sign-in cannot be renewed: the plugin forgets it and says the account is disconnected, link it again. | unit, bench |
@@ -116,5 +117,6 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R113 | The account owns no channel: it is not linked, and the dock says it has no JeetBot channel. | unit |
 | R114 | «Disconnect account»: the session ends, the sign-in is revoked on the server, and its file is deleted, also when the server does not answer. | unit, bench |
 | R115 | The file with the sign-in is broken or comes from another Windows user: the plugin counts as not linked and sets the file aside as `.bad`. It cannot be written: the link works until OBS closes, and the dock says to link again after a restart. | unit, bench, manual |
+| R116 | The account is linked again to another channel during a stream: listening to the old one ends first, and the new session belongs to the new channel. | bench |
 | R119 | The two modules, «Jeetbot Volume» (your own level in the headphones) and «JeetBot», are installed apart. With only one of them installed, it works on its own. The «Jeetbot Volume» module opens no network connection, with or without the other. | bench, manual |
 | R120 | OBS older than 31.1: a module copied in by hand writes one line to the log and does nothing; the installer refuses, as before. | unit, manual |

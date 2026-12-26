@@ -26,6 +26,7 @@ SEED = "/tmp/bench-seed.json"
 PROFILE = f"{CONFIG}/basic/profiles/bench/basic.ini"
 PROFILE_SEED = "/tmp/bench-profile-seed.ini"
 PLUGIN_CONFIG = f"{CONFIG}/plugin_config/jeetbot/config.json"
+LINK_CONFIG = f"{CONFIG}/plugin_config/jeetbot-link"  # the account and the settings of the «JeetBot» module
 MONITOR_SINK = "mon"
 SR = 48000
 REF_DB = -15.01  # monitor and recording level of the sine at fader 0 dB with stock monitoring
@@ -316,6 +317,7 @@ class Bench:
         """Puts the pristine seeded collection and profile back and selects the collection, so that the next test
         starts from them."""
         shutil.copy(PROFILE_SEED, PROFILE)
+        shutil.rmtree(LINK_CONFIG, ignore_errors=True)  # no test starts with the account or the switch of another
         # the routing-check results the plugin keeps go too, and the dock's not connected sources fold again; its
         # other settings stay
         if os.path.exists(PLUGIN_CONFIG):

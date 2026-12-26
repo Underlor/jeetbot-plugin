@@ -33,6 +33,7 @@ enum class Reaction {
 };
 
 ServerError server_error(std::string_view code); // a code this version does not know -> Unknown
+const char *server_error_name(ServerError);      // the code back, for the log
 Reaction reaction(ServerError);
 
 inline constexpr int64_t kAckTimeoutMs = 15000;

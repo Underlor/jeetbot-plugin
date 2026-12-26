@@ -25,6 +25,9 @@ strings=(
   link_ring
   link_mode
   link_output
+  link_action
+  link_advance
+  JBL_BENCH_SERVER
 )
 bad=0
 for f in "$@"; do

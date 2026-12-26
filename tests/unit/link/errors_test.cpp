@@ -32,6 +32,8 @@ TEST_CASE("every_code_has_a_reaction: R95 R96 R97 R98 the table of the server's 
 		INFO(row.code);
 		CHECK(server_error(row.code) == row.error);
 		CHECK(reaction(row.error) == row.reaction);
+		if (row.error != ServerError::Unknown) // and back, for the log
+			CHECK(server_error_name(row.error) == std::string_view(row.code));
 	}
 }
 

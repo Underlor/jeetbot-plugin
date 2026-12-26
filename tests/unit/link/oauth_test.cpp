@@ -45,7 +45,9 @@ struct World {
 	Hosts hosts;
 	Account account{{[this] { return hosts.api(); },
 			 [this](const std::string &code) { return hosts.link_page(code); },
-			 [this](bool failure) { hosts.report(failure); },
+			 [this](WsClient::Open outcome) {
+				 hosts.report(outcome == WsClient::Open::Transport || outcome == WsClient::Open::Tls);
+			 },
 			 [this](const AccountEvent &event) { events.push_back(event); },
 			 [this](const std::string &line) {
 				 log.push_back(line);

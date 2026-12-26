@@ -51,8 +51,8 @@ int main(int argc, char **argv)
 	owner.link_page = [&](const std::string &user_code) {
 		return hosts.link_page(user_code);
 	};
-	owner.report = [&](bool failure) {
-		hosts.report(failure);
+	owner.report = [&](jbl::WsClient::Open outcome) {
+		hosts.report(outcome == jbl::WsClient::Open::Transport || outcome == jbl::WsClient::Open::Tls);
 	};
 	owner.event = print;
 	owner.log = [](const std::string &line) {

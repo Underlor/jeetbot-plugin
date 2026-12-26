@@ -3,8 +3,9 @@
 The microphone is the monitor of a PulseAudio null sink that plays a sine, captured by OBS's own input capture, so zeroes in what the tap put into its
 ring can only be the module's doing. Streams go to RTMP servers in this container: the main output of OBS, and a second
 service output made through libobs, as a multistream plugin does. The module's bench interface (vendor
-jeetbot_link_bench) stands in for the account and the switch: it says what to listen for and reports what the tap and
-the live gate did. Its default looks at the world every second and on every event."""
+jeetbot_link_bench) stands in for the account, the switch and the server: it says what to listen for, reads what the tap
+put into the ring in place of the socket, and reports what the tap and the live gate did. The module looks at the world
+every second and on every event."""
 import configparser
 import os
 import signal

@@ -14,8 +14,8 @@
 #include "link/core/errors.hpp"
 #include "link/core/pcm.hpp"
 #include "link/core/ring.hpp"
+#include "link/core/send_flag.hpp"
 #include "link/core/sio.hpp"
-#include "link/net/send_gate.hpp"
 #include "link/net/ws_client.hpp"
 
 namespace jbl {
@@ -65,7 +65,7 @@ struct LinkSetup {
 // the last five seconds. It runs from construction to stop().
 class SioClient {
 public:
-	SioClient(LinkSetup setup, SpscRing &ring, const SendGate &gate, LinkOwner owner);
+	SioClient(LinkSetup setup, SpscRing &ring, const SendFlag &flag, LinkOwner owner);
 	~SioClient();
 	SioClient(const SioClient &) = delete;
 	SioClient &operator=(const SioClient &) = delete;
@@ -75,6 +75,8 @@ public:
 	// request_stop() and wait for the thread, which takes less than two seconds whatever the network does. Not from a
 	// call of LinkOwner: those run on that thread.
 	void stop();
+	// Whether the thread has run to its end, so that stop() returns at once. Any thread.
+	bool done() const { return done_.load(); }
 
 private:
 	// How a connection ended: the wait before the next one, or none while the server's answer stands.
@@ -109,9 +111,10 @@ private:
 
 	LinkSetup setup_;
 	SpscRing &ring_;
-	const SendGate &gate_;
+	const SendFlag &flag_;
 	LinkOwner owner_;
 	std::atomic<bool> stop_{false};
+	std::atomic<bool> done_{false};
 
 	// everything below belongs to the network thread
 	WsClient ws_;

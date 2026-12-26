@@ -60,11 +60,11 @@ void fill(jbl::SpscRing &ring, const std::atomic<bool> &on, const std::atomic<bo
 	}
 }
 
-void tick(jbl::SendGate &gate, const std::atomic<bool> &ui, const std::atomic<bool> &quit)
+void tick(jbl::SendFlag &flag, const std::atomic<bool> &ui, const std::atomic<bool> &quit)
 {
 	while (!quit) {
 		if (ui)
-			gate.set(true);
+			flag.set(true, flag.cuts());
 		std::this_thread::sleep_for(std::chrono::milliseconds(100));
 	}
 }
@@ -81,9 +81,9 @@ int main(int argc, char **argv)
 	const std::vector<std::string> urls(argv + 2, argv + argc);
 	jbl::Hosts hosts;
 	jbl::SpscRing ring;
-	jbl::SendGate gate;
+	jbl::SendFlag flag;
 	std::atomic<bool> mic{false}, ui{true}, quit{false};
-	gate.set(true);
+	flag.set(true, flag.cuts());
 	std::printf("library %s\n", jbl::curl_library().c_str());
 
 	jbl::LinkOwner owner;
@@ -103,9 +103,9 @@ int main(int argc, char **argv)
 	};
 
 	std::thread microphone(fill, std::ref(ring), std::cref(mic), std::cref(quit));
-	std::thread interface(tick, std::ref(gate), std::cref(ui), std::cref(quit));
+	std::thread interface(tick, std::ref(flag), std::cref(ui), std::cref(quit));
 	{
-		jbl::SioClient client({"7b0f5c1e-3a52-4a43-9d0e-1c6f2f2f8a11", "obs-link/0.0.0", kRate}, ring, gate,
+		jbl::SioClient client({"7b0f5c1e-3a52-4a43-9d0e-1c6f2f2f8a11", "obs-link/0.0.0", kRate}, ring, flag,
 				      owner);
 		std::string line;
 		while (std::getline(std::cin, line) && line != "quit") {
@@ -115,7 +115,7 @@ int main(int argc, char **argv)
 				ui = line == "ui on";
 			} else if (line == "close-gate") {
 				ui = false;
-				gate.set(false);
+				flag.cut();
 			}
 		}
 		const auto start = std::chrono::steady_clock::now();

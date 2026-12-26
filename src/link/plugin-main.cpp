@@ -21,11 +21,14 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <obs-module.h>
 #include <plugin-support.h>
 
+#include <memory>
+
 #include "core/version.hpp"
 #include "link/net/curl_global.hpp"
 #ifdef JBM_BENCH_HOOKS
-#include "link/obs/bench_api.hpp"
+#include "link/bench_api.hpp"
 #endif
+#include "link/session.hpp"
 #include "shared/log.hpp"
 #include "shared/mon_api.hpp"
 
@@ -33,6 +36,12 @@ OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("jeetbot-link", "en-US")
 
 const char jb_log_name[] = "jeetbot-link";
+
+namespace {
+
+std::unique_ptr<jbl::Session> g_session;
+
+} // namespace
 
 // What OBS's plugin list shows in place of the file name.
 const char *obs_module_name(void)
@@ -55,9 +64,10 @@ bool obs_module_load(void)
 	mon_api_init();
 	jb_log(LOG_INFO, "loaded %s from %s", PLUGIN_VERSION, obs_get_module_binary_path(obs_current_module()));
 	jb_log(LOG_INFO, "network: %s", jbl::curl_library().c_str());
+	g_session = std::make_unique<jbl::Session>();
 #ifdef JBM_BENCH_HOOKS
 	jb_log(LOG_WARNING, "bench hooks compiled in");
-	jbl::bench_load();
+	jbl::bench_load(*g_session);
 #endif
 	return true;
 }
@@ -75,5 +85,6 @@ void obs_module_unload(void)
 #ifdef JBM_BENCH_HOOKS
 	jbl::bench_unload();
 #endif
+	g_session.reset();
 	jb_log(LOG_INFO, "unloaded");
 }

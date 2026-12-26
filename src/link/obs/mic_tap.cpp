@@ -21,7 +21,7 @@ void MicTap::attach(obs_source_t *source)
 		return;
 	channels_ = static_cast<uint32_t>(audio_output_get_channels(audio));
 	set_monitor_only(monitor_only);
-	silent_.store(true, std::memory_order_relaxed);
+	silent_.store(false, std::memory_order_relaxed);
 	source_ = source;
 	obs_source_add_audio_capture_callback(source, capture_cb, this);
 }
@@ -58,7 +58,7 @@ void MicTap::detach_held()
 	// libobs runs the callbacks of a source under a mutex of its own, which this call takes: none runs after it
 	obs_source_remove_audio_capture_callback(source_, capture_cb, this);
 	source_ = nullptr;
-	silent_.store(true, std::memory_order_relaxed);
+	silent_.store(false, std::memory_order_relaxed);
 }
 
 } // namespace jbl

@@ -39,7 +39,8 @@ public:
 	// The audio tracks viewers hear; kAnyTrack during a check, 0 when neither.
 	void set_tracks(uint32_t tracks) { tracks_.store(tracks, std::memory_order_relaxed); }
 
-	// Whether the newest chunk went into the ring as silence.
+	// Whether the newest chunk went into the ring as silence because viewers do not hear the microphone. False while the
+	// device has delivered nothing.
 	bool silent() const { return silent_.load(std::memory_order_relaxed); }
 
 private:
@@ -55,7 +56,7 @@ private:
 	uint32_t channels_ = 0; // written before the callback is added, read by it
 	std::atomic<bool> monitor_only_{false};
 	std::atomic<uint32_t> tracks_{0};
-	std::atomic<bool> silent_{true};
+	std::atomic<bool> silent_{false};
 };
 
 } // namespace jbl

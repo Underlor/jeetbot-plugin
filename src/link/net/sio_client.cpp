@@ -70,10 +70,10 @@ std::string authentication(const std::string &token, const LinkSetup &setup)
 
 } // namespace
 
-SioClient::SioClient(LinkSetup setup, SpscRing &ring, const SendGate &gate, LinkOwner owner)
+SioClient::SioClient(LinkSetup setup, SpscRing &ring, const SendFlag &flag, LinkOwner owner)
 	: setup_(std::move(setup)),
 	  ring_(ring),
-	  gate_(gate),
+	  flag_(flag),
 	  owner_(std::move(owner)),
 	  resampler_(setup_.mix_rate),
 	  thread_([this] { run(); })
@@ -116,6 +116,7 @@ void SioClient::run()
 		if (end_->halt)
 			wait_ms = -1;
 	}
+	done_.store(true);
 }
 
 // Waits for the given time, or for good when negative, taking the audio out of the ring meanwhile.
@@ -190,7 +191,7 @@ void SioClient::step()
 	ws_.wait(std::chrono::milliseconds(timeout));
 }
 
-// One message at a time: a second one is queued only when the first has left, so a closed gate stops the audio after the
+// One message at a time: a second one is queued only when the first has left, so a closed flag stops the audio after the
 // message already on its way.
 void SioClient::send_audio()
 {
@@ -274,11 +275,11 @@ void SioClient::goodbye()
 	}
 }
 
-// Ring -> 16 kHz -> messages of 100 ms. With the gate closed everything is thrown away, also what was waiting to go.
+// Ring -> 16 kHz -> messages of 100 ms. With the flag closed everything is thrown away, also what was waiting to go.
 void SioClient::intake()
 {
 	Frame frame;
-	if (!gate_.open()) {
+	if (!flag_.open()) {
 		while (ring_.pop(frame)) {
 		}
 		resampler_.reset();

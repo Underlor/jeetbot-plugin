@@ -5,7 +5,7 @@ namespace jbl {
 namespace {
 
 struct Code {
-	std::string_view text;
+	const char *text;
 	ServerError error;
 };
 
@@ -29,9 +29,17 @@ constexpr Code kCodes[] = {
 ServerError server_error(std::string_view code)
 {
 	for (const Code &c : kCodes)
-		if (c.text == code)
+		if (code == c.text)
 			return c.error;
 	return ServerError::Unknown;
+}
+
+const char *server_error_name(ServerError error)
+{
+	for (const Code &c : kCodes)
+		if (c.error == error)
+			return c.text;
+	return "unknown";
 }
 
 Reaction reaction(ServerError error)

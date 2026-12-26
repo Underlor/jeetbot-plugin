@@ -72,6 +72,7 @@ target_sources(
   jeetbot-link
   PRIVATE
     src/link/plugin-main.cpp
+    src/link/session.cpp
     src/link/obs/events.cpp
     src/link/obs/live_gate.cpp
     src/link/obs/mic_tap.cpp
@@ -106,7 +107,7 @@ if(JBM_BENCH_HOOKS)
     add_subdirectory(tests/bench/probe)
   endif()
   target_compile_definitions(jeetbot-link PRIVATE JBM_BENCH_HOOKS=1)
-  target_sources(jeetbot-link PRIVATE src/link/obs/bench_api.cpp)
+  target_sources(jeetbot-link PRIVATE src/link/bench_api.cpp)
   target_include_directories(jeetbot-link PRIVATE deps)
 endif()
 

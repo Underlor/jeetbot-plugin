@@ -78,7 +78,7 @@ HttpReply Account::call(const char *path, std::string body, std::string bearer)
 {
 	HttpReply reply = http_({owner_.api() + path, std::move(body), std::move(bearer)});
 	if (!reply.aborted)
-		owner_.report(reply.outcome == WsClient::Open::Transport || reply.outcome == WsClient::Open::Tls);
+		owner_.report(reply.outcome);
 	return reply;
 }
 

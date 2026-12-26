@@ -71,7 +71,7 @@ struct AccountEvent {
 struct AccountOwner {
 	std::function<std::string()> api; // "https://host", asked before each call
 	std::function<std::string(const std::string &user_code)> link_page;
-	std::function<void(bool transport_failure)> report; // how each call ended, for the choice of the name (R93)
+	std::function<void(WsClient::Open outcome)> report; // how each call ended (R93, R94)
 	std::function<void(const AccountEvent &)> event;
 	std::function<void(const std::string &line)> log;
 };
