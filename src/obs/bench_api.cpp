@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs/bench_api.hpp"
 
 #include "obs-websocket-api.h"
+#include <obs-frontend-api.h>
 #include <obs.hpp>
 
 #include <chrono>
@@ -361,6 +362,16 @@ void test_answer(obs_data_t *request, obs_data_t *response, void *)
 	       }));
 }
 
+// At our unload obs-websocket may already be gone.
+void on_frontend(enum obs_frontend_event event, void *)
+{
+	if (event != OBS_FRONTEND_EVENT_EXIT || !g_vendor)
+		return;
+	for (const char *request : kRequests)
+		obs_websocket_vendor_unregister_request(g_vendor, request);
+	g_vendor = nullptr;
+}
+
 } // namespace
 
 void bench_api_register(Controller &controller, Router &router, ReconcileDispatcher &ui)
@@ -387,20 +398,16 @@ void bench_api_register(Controller &controller, Router &router, ReconcileDispatc
 	obs_websocket_vendor_register_request(vendor, "monitor_route_undo", route_undo, nullptr);
 	obs_websocket_vendor_register_request(vendor, "monitor_recheck", recheck, nullptr);
 	obs_websocket_vendor_register_request(vendor, "test_answer", test_answer, nullptr);
+	obs_frontend_add_event_callback(on_frontend, nullptr);
 	jb_log(LOG_INFO, "bench interface registered");
 }
 
 void bench_api_unregister()
 {
-	{
-		// First: a request that comes after this finds nothing to use, whatever obs-websocket still runs.
-		std::lock_guard<std::mutex> lock(g_mutex);
-		g_controller = nullptr;
-		g_router = nullptr;
-		g_ui = nullptr;
-	}
-	if (g_vendor)
-		for (const char *request : kRequests)
-			obs_websocket_vendor_unregister_request(g_vendor, request);
-	g_vendor = nullptr;
+	obs_frontend_remove_event_callback(on_frontend, nullptr);
+	// A request that comes after this finds nothing to use, whatever obs-websocket still runs.
+	std::lock_guard<std::mutex> lock(g_mutex);
+	g_controller = nullptr;
+	g_router = nullptr;
+	g_ui = nullptr;
 }

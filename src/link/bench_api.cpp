@@ -40,13 +40,6 @@ struct SecondOutput {
 
 std::map<std::string, std::unique_ptr<SecondOutput>> g_outputs;
 
-// No output of ours may be left running when OBS closes.
-void on_frontend(enum obs_frontend_event event, void *)
-{
-	if (event == OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN || event == OBS_FRONTEND_EVENT_EXIT)
-		g_outputs.clear();
-}
-
 Session *g_session = nullptr;
 obs_websocket_vendor g_vendor = nullptr;
 
@@ -399,6 +392,18 @@ void on_request(obs_data_t *request, obs_data_t *response, void *param)
 	obs_data_apply(response, result.get());
 }
 
+// No output of ours may be left running when OBS closes, and at our unload obs-websocket may already be gone.
+void on_frontend(enum obs_frontend_event event, void *)
+{
+	if (event == OBS_FRONTEND_EVENT_SCRIPTING_SHUTDOWN || event == OBS_FRONTEND_EVENT_EXIT)
+		g_outputs.clear();
+	if (event != OBS_FRONTEND_EVENT_EXIT || !g_vendor)
+		return;
+	for (const Request &r : g_requests)
+		obs_websocket_vendor_unregister_request(g_vendor, r.name);
+	g_vendor = nullptr;
+}
+
 } // namespace
 
 void bench_load(Session &session)
@@ -423,10 +428,6 @@ void bench_register()
 
 void bench_unload()
 {
-	if (g_vendor)
-		for (const Request &r : g_requests)
-			obs_websocket_vendor_unregister_request(g_vendor, r.name);
-	g_vendor = nullptr;
 	obs_frontend_remove_event_callback(on_frontend, nullptr);
 	g_outputs.clear();
 	g_session = nullptr;
