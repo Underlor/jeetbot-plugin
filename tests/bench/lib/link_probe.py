@@ -13,11 +13,13 @@ BAD_NET = "/probe/bad_net.so"
 
 
 class Probe:
-    """`lines` holds everything the probe printed so far, `expect` waits for a line to appear."""
+    """`lines` holds everything the probe printed so far, `expect` waits for a line to appear. It trusts the authority
+    given to it, or with None what the machine trusts."""
 
     def __init__(self, urls, authority, env=None, token="test-token"):
         import os
-        environment = dict(os.environ, SSL_CERT_FILE=str(authority), **(env or {}))
+        trust = {} if authority is None else {"SSL_CERT_FILE": str(authority)}
+        environment = dict(os.environ, **trust, **(env or {}))
         self.process = subprocess.Popen([PROBE, token, *urls], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.STDOUT, text=True, bufsize=1, env=environment)
         self.lines = []

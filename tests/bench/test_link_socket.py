@@ -9,7 +9,8 @@ import time
 
 import pytest
 
-from fake_link_server import NO_ANSWER, FakeLinkServer, make_certificates
+from certificates import make_certificates
+from fake_link_server import CONTRACT, NO_ANSWER, FakeLinkServer
 from lib.link_probe import BAD_NET, Probe, Proxy
 from lib.obsbench import wait_until
 
@@ -40,6 +41,7 @@ class Stand:
     def server(self, certificate=None, key=None, tls=True, **options):
         certificate, key = (certificate or self.certificate, key or self.key) if tls else (None, None)
         server = FakeLinkServer(certificate, key, **options).start()
+        server.link("test-token")  # what the probe signs in with
         self._cleanup.append(server.stop)
         return server
 
@@ -94,6 +96,13 @@ def more_audio(server, count, sid=None):
     wait_until(lambda: len(server.audio(sid)) >= have + count, what=f"{count} more audio frames")
 
 
+def shape(value):
+    """The names and the types of a message, whatever its values are."""
+    if isinstance(value, dict):
+        return {name: shape(inner) for name, inner in value.items()}
+    return type(value).__name__
+
+
 def stays_silent(server, seconds=1.5):
     have = len(server.received())
     time.sleep(seconds)
@@ -116,8 +125,28 @@ def test_signs_in_and_streams(stand):
                                    "client": {"protocol": 1, "entry": "obs-link/0.0.0"}}
     assert server.events[1][3] == {"sample_rate": 16000}
     in_order_without_gaps(numbers(server.audio()))
-    assert not server.dropped
+    assert not server.dropped and not server.stray
     assert probe.count("^lost ") == 0
+    sent = {name: data for _, _, name, data in server.events}
+    for name, data in sent.items():
+        assert shape(data) == shape(CONTRACT["client_events"][name]), name
+    assert len(server.audio()[0]) == CONTRACT["client_events"]["asr_audio"]["example_bytes"]
+
+
+def test_reads_the_servers_words(stand):
+    """The recognised words arrive as the server sends them; what the client has no use for, an event of a newer server
+    included, costs nothing."""
+    server = stand.server()
+    probe = stand.probe(server.port)
+    listening(probe)
+    events = CONTRACT["server_events"]
+    server.emit("asr_segment_failed", events["asr_segment_failed"])
+    server.emit("asr_partial", events["asr_partial"])
+    server.emit("asr_segment", events["asr_segment"])
+    probe.expect("^partial .*text=%s$" % events["asr_partial"]["text"])
+    probe.expect("^segment .*text=%s$" % events["asr_segment"]["text"])
+    more_audio(server, 5)
+    assert probe.count("^lost |^refused ") == 0
 
 
 def test_stays_up_through_pings(stand):

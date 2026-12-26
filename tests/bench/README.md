@@ -101,8 +101,7 @@ signals itself, in `asan.*`.
 
 `test_link_socket.py` runs without OBS, in the 31 series only. `probe/link_probe.cpp` is the module's own network code
 (`src/link/net`) as a program, built with the bench hooks and mounted at `/probe`; its "microphone" numbers every 100 ms of
-sound. `fake_link_server.py` is the server (Socket.IO over TLS with a test authority the probe trusts through
-`SSL_CERT_FILE`, the real server's audio rate guard, scripted answers). `lib/link_probe.py` drives the probe and has a TCP
+sound. `fake_link_server.py` is the server (below). `lib/link_probe.py` drives the probe and has a TCP
 proxy for the bad networks: refused, stalled (the client's sends block), slower than the audio and silently dead.
 `probe/bad_net.c` is preloaded where a test needs a name look-up that hangs, a small send buffer (so that messages leave in
 pieces; over TLS a frame still goes whole, so that test also runs without it) or a socket that takes nothing more.
@@ -111,6 +110,22 @@ The libcurl of Ubuntu 24.04 has no WebSocket, so `Dockerfile.build` builds curl 
 from its release tarball into `/opt/curl`, as a static library. It is linked into `jeetbot-link` with its symbols hidden:
 OBS keeps the system's libcurl, the module cannot be bound to it (`test_two_modules.py`), and the bench images need no
 curl of their own.
+
+## The fake «JeetBot» server
+
+`fake_link_server.py` is everything the «JeetBot» module talks to, on one port: linking by a code, the refresh that keeps
+the refresh token, revocation, the profile, and the `/obs-microphone` namespace with the real server's audio rate guard
+and one microphone per channel. A test can script an answer (also none at all), send the server's events, allow, deny or
+expire a code, and disconnect the account; the server keeps the events, the audio and the HTTP requests it got.
+
+`obs_link.json` lists the messages of the socket. It is a byte-for-byte copy of the file the server's own tests read: the
+fake takes its answers from it and refuses to script or send anything else, and `test_fake_server.py` pins its SHA-256, so
+a new copy is a change somebody looks at.
+
+The bench image makes a test authority (`certificates.py`), puts it into the system's store and keeps the certificate of
+the server in `/opt/bench/tls`, so OBS in the container accepts `wss://localhost` as it would accept a real server. The
+`link_server` fixture of `conftest.py` starts the fake with that certificate. The socket tests run the probe with an
+authority of their own, given by `SSL_CERT_FILE`.
 
 ## Rules for tests
 

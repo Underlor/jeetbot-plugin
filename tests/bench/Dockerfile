@@ -37,6 +37,12 @@ COPY config /opt/bench-config
 COPY mkprofile.sh entry.sh select_collection.py /opt/bench/
 COPY --from=crashstack /libcrashstack.so /opt/bench/
 RUN python3 /opt/bench-assets/gen_signals.py /opt/bench-assets && chown -R obs:obs /opt/bench-assets
+# the certificate of the fake «JeetBot» server (on localhost) and, in the system's store, the test authority that signed it
+COPY certificates.py /opt/bench/
+RUN python3 /opt/bench/certificates.py /opt/bench/tls \
+ && cp /opt/bench/tls/ca.pem /usr/local/share/ca-certificates/bench-test-authority.crt \
+ && update-ca-certificates \
+ && chown -R obs:obs /opt/bench/tls
 USER obs
 ENV HOME=/home/obs DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 QT_QPA_PLATFORM=xcb XDG_RUNTIME_DIR=/tmp/xdg
 CMD ["/bin/bash", "/opt/bench/entry.sh"]

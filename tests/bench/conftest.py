@@ -2,11 +2,13 @@ import os
 
 import pytest
 
+from fake_link_server import FakeLinkServer
 from lib import obsbench
 from lib.mixer import mixer_setup
 from lib.obsbench import Bench, leak_count, log
 
 SHOTS = "/tmp/shots"
+TLS = "/opt/bench/tls"  # certificates of the test authority the image trusts (Dockerfile)
 
 
 @pytest.fixture(scope="session")
@@ -48,6 +50,14 @@ def check_log(bench, exit_code):
     if not bench.killed:
         assert exit_code == 0, f"OBS exit code {exit_code} after SIGINT\n{obsbench.crash_report()}".rstrip()
         assert leak_count(text) == bench.baseline_leaks(), "memory leaks differ from the run without the plugin"
+
+
+@pytest.fixture
+def link_server():
+    """The fake «JeetBot» server (fake_link_server.py) with a certificate OBS in this image trusts."""
+    server = FakeLinkServer(f"{TLS}/server.pem", f"{TLS}/server.key").start()
+    yield server
+    server.stop()
 
 
 @pytest.fixture

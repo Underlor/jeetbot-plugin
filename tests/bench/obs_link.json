@@ -1,0 +1,45 @@
+{
+  "client_events": {
+    "authenticate": {
+      "auth_token": "<access-token>",
+      "run_id": "7b0f5c1e-3a52-4a43-9d0e-1c6f2f2f8a11",
+      "client": {"protocol": 1, "entry": "obs-link/1.0.0"}
+    },
+    "asr_start": {"sample_rate": 16000},
+    "asr_audio": {"binary": "PCM s16le mono 16 kHz, 3200 bytes = 100 ms", "example_bytes": 3200, "max_bytes": 65536},
+    "asr_stop": {}
+  },
+  "acks": {
+    "authenticate": {
+      "ok": {"ok": true, "channel": {"id": 42, "name": "streamer"}, "latest_version": "1.2.0"},
+      "ok_no_latest_version": {"ok": true, "channel": {"id": 42, "name": "streamer"}, "latest_version": null},
+      "errors": ["token_invalid", "forbidden", "update_required", "unavailable", "invalid"]
+    },
+    "asr_start": {
+      "ok": {"ok": true, "error": null},
+      "errors": [
+        "invalid",
+        "token_invalid",
+        "disabled",
+        "subscription_required",
+        "asr_unavailable",
+        "busy",
+        "unavailable"
+      ]
+    },
+    "asr_stop": {"ok": {"ok": true, "error": null}}
+  },
+  "server_events": {
+    "asr_status": [
+      {"state": "listening"},
+      {"state": "stopped"},
+      {"state": "error", "error": "upstream_closed"},
+      {"state": "error", "error": "taken_over"},
+      {"state": "error", "error": "token_invalid"},
+      {"state": "error", "error": "restart"}
+    ],
+    "asr_partial": {"text": "hello wor"},
+    "asr_segment": {"utterance_id": "u1", "text": "hello world"},
+    "asr_segment_failed": {"utterance_id": "u1", "error": "no_audience"}
+  }
+}
