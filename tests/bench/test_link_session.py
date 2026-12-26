@@ -643,19 +643,22 @@ def test_received_equals_recorded(bench, link_server, noise, rtmp):
     def rms(samples):
         return np.sqrt(np.mean(samples[:windows * WINDOW].reshape(windows, WINDOW) ** 2, axis=1))
     on_recorded, on_received = rms(recorded) > 0.05, rms(received) > 0.05
-    switches = [i for i in range(1, windows) if on_recorded[i] != on_recorded[i - 1]]
-    assert len(switches) == 6, switches
+    edges = [i for i in range(1, windows) if on_recorded[i] != on_recorded[i - 1]]
     near = np.zeros(windows, dtype=bool)
-    for i in switches:  # one frame of 100 ms either way, and the 10 ms window the switch falls in
+    for i in edges:  # one frame of 100 ms either way, and the 10 ms window the switch falls in
         near[max(i - 11, 0):i + 11] = True
+    # OBS, without the plugin too, often cuts 10-60 ms out of the sound right after a scene switch: a switch is where a
+    # stretch longer than that begins
+    switches = [i for i, end in zip(edges, edges[1:] + [windows]) if end - i > 20]
+    assert len(switches) == 6, edges
     wrong = np.flatnonzero((on_recorded != on_received) & ~near)
     assert not len(wrong), f"windows of 10 ms that differ: {wrong[:20]}, switches {switches}"
     silent = ~on_recorded & ~near
     assert silent.any() and float(rms(received)[silent].max()) < 0.001, "sound where the recording has none"
 
     # and it is the same sound, stretch by stretch
-    edges = [0] + switches + [windows]
-    for start, end in zip(edges, edges[1:]):
+    bounds = [0] + switches + [windows]
+    for start, end in zip(bounds, bounds[1:]):
         if not on_recorded[start + (end - start) // 2]:
             continue
         a, b = (start + 15) * WINDOW, (end - 15) * WINDOW
