@@ -82,6 +82,16 @@ signals itself, in `asan.*`.
 - `test_misc.py`: Audio Monitor hint, resync level, stall report; `test_old_obs.py`: refusal on OBS 30.2.3 (`run.sh 30 -k refuses`).
 - `saved.py`: reading and editing the collection file on disk, and the shared setups of these tests.
 
+## The «JeetBot» module
+
+`test_link_live.py`: the microphone tap, the choice of the source and the live gate (R73-R76, R78, R85-R87, R89). A
+microphone is the monitor of a null sink that plays a sine, taken by OBS's `pulse_input_capture` (which delivers only
+about two seconds after it is created, so the tests read the ring until enough has arrived). Streams go to
+`ffmpeg -listen 1` RTMP servers in the container: OBS's main output, and a second service output made through libobs.
+With the bench hooks the module registers the vendor `jeetbot_link_bench`, which says what to listen for and reports what
+the tap put into the ring and what the live gate says; `link_freeze` stops it looking at the world, so that what still
+changes is done by a signal handler alone.
+
 ## Timing tests (local only)
 
 - `test_latency.py`: the delay of the twin against stock monitoring, the start latch and the resync, the stall, the save

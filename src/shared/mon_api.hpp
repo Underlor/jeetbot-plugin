@@ -2,7 +2,7 @@
 
 #include <obs.h>
 
-#include "core/state.hpp"
+#include "shared/core_mon.hpp"
 
 // The only place that touches OBS monitoring. OBS 31.1 and 32 have the
 // monitoring-type calls, OBS 33 has the monitoring-enabled calls; both are

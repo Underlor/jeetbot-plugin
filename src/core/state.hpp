@@ -1,13 +1,11 @@
 #pragma once
 
 #include "core/settings.hpp"
+#include "shared/core_mon.hpp"
 
 #include <optional>
 
 namespace jbm {
-
-// What OBS's own monitoring says about a source. MonitorOnly is reported on 31.1 and 32.x only.
-enum class CoreMon { Off, On, MonitorOnly };
 
 enum class RowState { Hidden, NeedsSetup, Off, Stock, StockOnly, Own, OwnMuted, OwnBlocked };
 

@@ -23,7 +23,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "core/version.hpp"
 #include "link/net/curl_global.hpp"
+#ifdef JBM_BENCH_HOOKS
+#include "link/obs/bench_api.hpp"
+#endif
 #include "shared/log.hpp"
+#include "shared/mon_api.hpp"
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE("jeetbot-link", "en-US")
@@ -48,12 +52,28 @@ bool obs_module_load(void)
 		jb_log(LOG_ERROR, "OBS %s is too old, 31.1.0 or newer is needed", obs_get_version_string());
 		return false;
 	}
+	mon_api_init();
 	jb_log(LOG_INFO, "loaded %s from %s", PLUGIN_VERSION, obs_get_module_binary_path(obs_current_module()));
 	jb_log(LOG_INFO, "network: %s", jbl::curl_library().c_str());
+#ifdef JBM_BENCH_HOOKS
+	jb_log(LOG_WARNING, "bench hooks compiled in");
+	jbl::bench_load();
+#endif
 	return true;
 }
 
+#ifdef JBM_BENCH_HOOKS
+// obs-websocket wants vendors registered here, after every module has loaded.
+void obs_module_post_load(void)
+{
+	jbl::bench_register();
+}
+#endif
+
 void obs_module_unload(void)
 {
+#ifdef JBM_BENCH_HOOKS
+	jbl::bench_unload();
+#endif
 	jb_log(LOG_INFO, "unloaded");
 }

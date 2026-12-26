@@ -46,7 +46,6 @@ target_sources(
   PRIVATE
     src/plugin-main.cpp
     src/obs/settings_io.cpp
-    src/obs/mon_api.cpp
     src/obs/twin.cpp
     src/obs/tap_cb.cpp
     src/obs/listen_cb.cpp
@@ -69,8 +68,20 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE jb_shared)
 
 # The second module. It uses the volume module's version rule, nothing else of it.
 add_library(jeetbot-link MODULE)
-target_sources(jeetbot-link PRIVATE src/link/plugin-main.cpp)
-target_link_libraries(jeetbot-link PRIVATE jbl_core jbm_core jb_shared OBS::libobs)
+target_sources(
+  jeetbot-link
+  PRIVATE
+    src/link/plugin-main.cpp
+    src/link/obs/events.cpp
+    src/link/obs/live_gate.cpp
+    src/link/obs/mic_tap.cpp
+    src/link/obs/sources.cpp
+    src/link/obs/tap_cb.cpp
+)
+target_link_libraries(
+  jeetbot-link
+  PRIVATE jbl_core jbm_core jb_shared OBS::libobs OBS::obs-frontend-api
+)
 
 if(WIN32)
   target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE Ole32)
@@ -94,6 +105,9 @@ if(JBM_BENCH_HOOKS)
   if(UNIX AND NOT APPLE)
     add_subdirectory(tests/bench/probe)
   endif()
+  target_compile_definitions(jeetbot-link PRIVATE JBM_BENCH_HOOKS=1)
+  target_sources(jeetbot-link PRIVATE src/link/obs/bench_api.cpp)
+  target_include_directories(jeetbot-link PRIVATE deps)
 endif()
 
 if(JBM_BUILD_TESTS)

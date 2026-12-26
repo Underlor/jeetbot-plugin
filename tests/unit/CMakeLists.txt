@@ -24,6 +24,7 @@ add_executable(
   link/oauth_test.cpp
   link/pcm_test.cpp
   link/ring_test.cpp
+  link/send_flag_test.cpp
   link/sio_test.cpp
   link/source_pick_test.cpp
   link/store_model_test.cpp

@@ -31,10 +31,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs/bench_hooks.hpp"
 #include "obs/controller.hpp"
 #include "obs/events.hpp"
-#include "obs/mon_api.hpp"
 #include "obs/router.hpp"
 #include "obs/twin.hpp"
 #include "shared/log.hpp"
+#include "shared/mon_api.hpp"
 #include "ui/dock.hpp"
 #include "ui/reconcile_dispatcher_qt.hpp"
 

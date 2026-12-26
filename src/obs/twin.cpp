@@ -18,8 +18,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "obs/twin.hpp"
 
-#include "obs/mon_api.hpp"
 #include "shared/log.hpp"
+#include "shared/mon_api.hpp"
 
 #include <util/bmem.h>
 

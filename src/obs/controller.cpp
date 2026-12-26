@@ -10,9 +10,9 @@
 #include "core/gain.hpp"
 #include "obs/bench_hooks.hpp"
 #include "obs/handler_gate.hpp"
-#include "obs/mon_api.hpp"
 #include "obs/settings_io.hpp"
 #include "shared/log.hpp"
+#include "shared/mon_api.hpp"
 
 namespace {
 

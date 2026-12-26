@@ -20,6 +20,11 @@ strings=(
   obs_websocket_api_get_ph
   vendor_request_register
   'bench hooks compiled in'
+  jeetbot_link_bench
+  link_state
+  link_ring
+  link_mode
+  link_output
 )
 bad=0
 for f in "$@"; do

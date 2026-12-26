@@ -33,6 +33,13 @@ calls=$(grep -ohE '\b(obs|os)_[a-z0-9_]+\(' src/obs/tap_cb.cpp | sort -u)
 want=$'obs_get_audio_info(\nobs_source_active(\nobs_source_output_audio(\nos_gettime_ns('
 [ "$calls" = "$want" ] || { fail "src/obs/tap_cb.cpp calls something other than the four allowed functions:"; echo "$calls"; }
 
+# the microphone's capture callback of the linked module: the same words are forbidden, and only these libobs calls
+out=$(grep -nE 'malloc|new |blog|jb_log|mutex|lock' src/link/obs/tap_cb.cpp) &&
+  fail "src/link/obs/tap_cb.cpp has a forbidden word:" && echo "$out"
+calls=$(grep -ohE '\b(obs|os)_[a-z0-9_]+\(' src/link/obs/tap_cb.cpp | sort -u)
+want=$'obs_source_active(\nobs_source_get_audio_mixers(\nobs_source_get_volume('
+[ "$calls" = "$want" ] || { fail "src/link/obs/tap_cb.cpp calls something other than the allowed functions:"; echo "$calls"; }
+
 # the routing check's listener callback: the same words are forbidden, and it calls no libobs or os function at all
 out=$(grep -nE 'malloc|new |blog|jb_log|mutex|lock' src/obs/listen_cb.cpp src/core/listen.cpp) &&
   fail "the listener callback or its placement (src/core/listen.cpp) has a forbidden word:" && echo "$out"
