@@ -35,7 +35,7 @@ public:
 	const std::string &error() const { return error_; } // what failed last, for the log
 
 	void queue(std::string data, bool binary);
-	Status flush(); // sends what is queued; Again: a message has not left completely yet
+	Status flush(); // sends what is queued; Again: not all of it has left yet
 	bool queue_empty() const { return out_.empty(); }
 	std::size_t sent_bytes() const { return sent_bytes_; } // payload bytes that left, ever: a sign of progress
 	// The next complete message. Again: nothing more for now.
@@ -47,14 +47,16 @@ public:
 
 private:
 	bool writable();
+	void limit_send();
 
 	struct Out {
 		std::string data;
 		bool binary;
 	};
 
-	void *easy_ = nullptr; // CURL *
-	void *poll_ = nullptr; // CURLM *, used only to wait on the socket and to be woken
+	void *easy_ = nullptr;                           // CURL *
+	void *poll_ = nullptr;                           // CURLM *, used only to wait on the socket and to be woken
+	std::chrono::steady_clock::time_point opened_{}; // when open() began
 	std::deque<Out> out_;
 	std::size_t offset_ = 0; // bytes of out_.front() that have left
 	std::size_t sent_bytes_ = 0;

@@ -13,6 +13,7 @@ namespace {
 
 constexpr long CONNECT_TIMEOUT_MS = 10000; // name look-up, TCP and TLS
 constexpr long UPGRADE_TIMEOUT_MS = 15000; // the whole of open()
+constexpr long SEND_TIMEOUT_MS = 1000;     // one send, on Windows: see limit_send()
 // The server's messages are a few hundred bytes; this only bounds what a broken one could make us collect.
 constexpr std::size_t MESSAGE_MAX_BYTES = 2 * 1024 * 1024;
 
@@ -45,10 +46,9 @@ WsClient::Open WsClient::open(const std::string &url, const std::function<bool()
 	curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT_MS, CONNECT_TIMEOUT_MS);
 	curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, UPGRADE_TIMEOUT_MS);
 	curl_easy_setopt(easy, CURLOPT_ERRORBUFFER, detail);
+	opened_ = std::chrono::steady_clock::now();
 	const CURLcode code = curl_easy_perform(easy);
 	curl_easy_setopt(easy, CURLOPT_ERRORBUFFER, nullptr);
-	// On Windows (Schannel) the limit would go on for the sends: every one fails once it has passed since the start.
-	curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, 0L);
 	if (code != CURLE_OK) {
 		error_ = detail[0] ? detail : curl_easy_strerror(code);
 		const Open result = curl_failure(code, easy);
@@ -77,11 +77,28 @@ void WsClient::queue(std::string data, bool binary)
 		out_.push_back({std::move(data), binary});
 }
 
+// With Schannel (Windows) libcurl returns from a send only when all of it has left, and CURLOPT_TIMEOUT_MS is the only
+// limit of that wait. It counts from the start of open(), so it is moved on before every call that may send. The other
+// TLS libraries do not wait.
+void WsClient::limit_send()
+{
+	const auto open_for = std::chrono::steady_clock::now() - opened_;
+	const auto ms = std::chrono::duration_cast<std::chrono::milliseconds>(open_for).count();
+	curl_easy_setopt(static_cast<CURL *>(easy_), CURLOPT_TIMEOUT_MS, static_cast<long>(ms) + SEND_TIMEOUT_MS);
+}
+
 // The send contract of libcurl 8.12.1: CURLE_OK may mean that only a part left, and after that or after CURLE_AGAIN the
 // next call must carry the rest of the same message.
 WsClient::Status WsClient::flush()
 {
 	while (!out_.empty()) {
+		// a frame is begun only while there is room, so that a dead network does not hold the thread inside libcurl
+		if (!mid_frame_) {
+			blocked_ = !writable();
+			if (blocked_)
+				return Status::Again;
+		}
+		limit_send();
 		const Out &front = out_.front();
 		std::size_t sent = 0;
 		const CURLcode code = curl_ws_send(static_cast<CURL *>(easy_), front.data.data() + offset_,
@@ -125,6 +142,7 @@ WsClient::Status WsClient::receive(std::string &message, bool &binary)
 		return Status::Again;
 	char buffer[4096];
 	for (;;) {
+		limit_send(); // the answer to a ping
 		std::size_t n = 0;
 		const curl_ws_frame *frame = nullptr;
 		const CURLcode code = curl_ws_recv(static_cast<CURL *>(easy_), buffer, sizeof(buffer), &n, &frame);

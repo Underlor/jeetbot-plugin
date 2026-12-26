@@ -9,7 +9,8 @@ namespace jbl {
 namespace {
 
 constexpr const char *kStopSignals[] = {"stopping", "stop"};
-constexpr const char *kStartSignals[] = {"starting"};
+constexpr const char *kStartSignal = "starting";
+constexpr const char *kActiveSignal = "start"; // it sends now, after its delay if it has one
 
 // Every output that sends to a streaming service, each with a reference. Nothing is done with them inside the
 // enumeration, which holds libobs's list of outputs.
@@ -73,8 +74,8 @@ void LiveGate::stop()
 			signal_handler_t *sh = obs_output_get_signal_handler(output);
 			for (const char *signal : kStopSignals)
 				signal_handler_disconnect(sh, signal, stop_cb, o);
-			for (const char *signal : kStartSignals)
-				signal_handler_disconnect(sh, signal, start_cb, o);
+			signal_handler_disconnect(sh, kStartSignal, start_cb, o);
+			signal_handler_disconnect(sh, kActiveSignal, active_cb, o);
 			obs_output_release(output);
 		}
 		obs_weak_output_release(o->weak);
@@ -118,8 +119,8 @@ OutputFact LiveGate::look_at(obs_output_t *output)
 	signal_handler_t *sh = obs_output_get_signal_handler(output);
 	for (const char *signal : kStopSignals)
 		signal_handler_connect(sh, signal, stop_cb, &entry);
-	for (const char *signal : kStartSignals)
-		signal_handler_connect(sh, signal, start_cb, &entry);
+	signal_handler_connect(sh, kStartSignal, start_cb, &entry);
+	signal_handler_connect(sh, kActiveSignal, active_cb, &entry);
 
 	const bool active = obs_output_active(output);
 	if (active)
@@ -139,6 +140,11 @@ void LiveGate::start_cb(void *param, calldata_t *)
 {
 	Output &o = *static_cast<Output *>(param);
 	o.gate->on_start(o);
+}
+
+void LiveGate::active_cb(void *param, calldata_t *)
+{
+	static_cast<Output *>(param)->gate->changed_();
 }
 
 // R74: with a stream delay «stopping» comes at the press of «Stop» and the output stays active for the length of the

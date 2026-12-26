@@ -40,6 +40,7 @@ private:
 
 	static void stop_cb(void *param, calldata_t *);
 	static void start_cb(void *param, calldata_t *);
+	static void active_cb(void *param, calldata_t *); // only asks for a look
 	void on_stop(Output &);
 	void on_start(Output &);
 	bool any_counting() const;
