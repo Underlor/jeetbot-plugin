@@ -25,7 +25,7 @@ struct RawLink {
 
 struct Link {
 	std::string refresh;
-	int64_t channel_id = 0;
+	int64_t channel_id = 0; // 0: linked, but the question about the channel had no answer yet
 	std::string channel_name;
 };
 

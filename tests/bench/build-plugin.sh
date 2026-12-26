@@ -15,8 +15,10 @@ lay_out() { # <module> <data folder in /src>
 }
 lay_out jeetbot data
 lay_out jeetbot-link data-link
-# the socket code of the «JeetBot» module as a program of its own, for test_link_socket.py
+# the socket and the account code of the «JeetBot» module as programs of their own, for test_link_socket.py and
+# test_account.py
 mkdir -p /out/link-probe
 if [ "$HOOKS" = ON ]; then
-  install -m 755 /build/tests/bench/probe/link_probe /build/tests/bench/probe/bad_net.so /out/link-probe/
+  install -m 755 /build/tests/bench/probe/link_probe /build/tests/bench/probe/account_probe \
+    /build/tests/bench/probe/bad_net.so /out/link-probe/
 fi

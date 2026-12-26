@@ -28,9 +28,9 @@ std::optional<std::array<long, 3>> version_numbers(std::string_view text)
 
 std::optional<Link> read_link(const RawLink &raw)
 {
-	if (raw.v != kStoreVersion || raw.refresh.empty() || raw.channel_id <= 0)
+	if (raw.v != kStoreVersion || raw.refresh.empty())
 		return std::nullopt;
-	return Link{raw.refresh, raw.channel_id, raw.channel_name};
+	return Link{raw.refresh, raw.channel_id > 0 ? raw.channel_id : 0, raw.channel_name};
 }
 
 Config read_config(const RawConfig &raw)

@@ -87,7 +87,7 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R77 | OBS reconnects to the streaming service by itself: the stream output stays active and listening goes on. | manual |
 | R78 | Viewers do not hear the microphone (muted, push-to-talk not pressed, fader all the way down, not in the program, «Monitor Only», or on no audio track of the stream): silence is sent in its place, the session stays, and the dock says the microphone is muted in OBS. | unit, bench |
 | R79 | The switch is turned off during a stream: listening stops at once, as in R74. | unit, bench |
-| R80 | OBS is closed while the plugin is listening or still connecting: closing does not wait for the network and takes less than 2 s. | bench |
+| R80 | OBS is closed while the plugin is listening, still connecting, renewing the sign-in or linking: closing does not wait for the network and takes less than 2 s. The sign-in is kept, and a link the server has just given is saved first. | bench |
 | R81 | «Check» without a stream: the plugin listens for 5 minutes, or until the button is pressed again, and shows the recognised phrase. Mute and program rules of R78 apply, the audio track rule does not. | unit, bench |
 | R82 | A stream starts during a check: listening goes on without a gap and now belongs to the stream; the check is over. | unit, bench |
 | R83 | During a stream there is nothing to check: the dock shows the live phrase in place of the «Check» button. | unit |
@@ -109,10 +109,12 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R99 | A newer version exists: the dock shows one line with a link, and nothing else changes. | unit |
 | R100 | The recognition language is changed on the site while listening: recognition starts again by itself. | bench |
 | R108 | While linking, you refuse on the site or the code expires: the dock says which, and the plugin stays not linked. | unit, bench |
-| R109 | The sign-in expires, or another copy of OBS renews it, during a stream: nothing happens. The next connection renews it first. | bench |
-| R110 | The server stops accepting the access token: the plugin gets a new one and signs in again at once; if that is refused too, it waits before the next attempt. | bench |
+| R109 | The sign-in expires, or another copy of OBS renews it, during a stream: nothing happens. The next connection renews it first. | unit, bench |
+| R110 | The server stops accepting the access token: the plugin gets a new one and signs in again at once; if that is refused too, it waits before the next attempt. If the access was disconnected on the site (or the plugin was not used for 30 days), the sign-in cannot be renewed: the plugin forgets it and says the account is disconnected, link it again. | unit, bench |
 | R111 | Renewing the sign-in fails because of the network, or the answer is lost: the account stays linked and the plugin tries again. | unit, bench |
-| R112 | Two copies of OBS share one settings folder: both stay linked, and only one of them listens at a time. | bench |
-| R115 | The file with the sign-in is broken or comes from another Windows user: the plugin counts as not linked. It cannot be written: the link works until OBS closes, and the dock says to link again after a restart. | unit, manual |
+| R112 | Two copies of OBS share one settings folder: both stay linked, and only one of them listens at a time. | unit, bench |
+| R113 | The account owns no channel: it is not linked, and the dock says it has no JeetBot channel. | unit |
+| R114 | «Disconnect account»: the session ends, the sign-in is revoked on the server, and its file is deleted, also when the server does not answer. | unit, bench |
+| R115 | The file with the sign-in is broken or comes from another Windows user: the plugin counts as not linked and sets the file aside as `.bad`. It cannot be written: the link works until OBS closes, and the dock says to link again after a restart. | unit, bench, manual |
 | R119 | The two modules, «Jeetbot Volume» (your own level in the headphones) and «JeetBot», are installed apart. With only one of them installed, it works on its own. The «Jeetbot Volume» module opens no network connection, with or without the other. | bench, manual |
 | R120 | OBS older than 31.1: a module copied in by hand writes one line to the log and does nothing; the installer refuses, as before. | unit, manual |

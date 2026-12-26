@@ -5,6 +5,7 @@ add_library(
   backoff.cpp
   decide.cpp
   errors.cpp
+  json.cpp
   pcm.cpp
   ring.cpp
   sio.cpp

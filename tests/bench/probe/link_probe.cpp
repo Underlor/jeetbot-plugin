@@ -18,6 +18,9 @@
 #include "link/core/backoff.hpp"
 #include "link/net/curl_global.hpp"
 #include "link/net/sio_client.hpp"
+#include "shared/log.hpp"
+
+const char jb_log_name[] = "link-probe";
 
 namespace {
 

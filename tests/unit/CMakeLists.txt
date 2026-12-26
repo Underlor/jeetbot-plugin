@@ -19,7 +19,9 @@ add_executable(
   link/backoff_test.cpp
   link/decide_test.cpp
   link/errors_test.cpp
+  link/json_test.cpp
   link/load_test.cpp
+  link/oauth_test.cpp
   link/pcm_test.cpp
   link/ring_test.cpp
   link/sio_test.cpp
@@ -30,6 +32,8 @@ add_executable(
   selftest_test.cpp
   settings_test.cpp
   state_test.cpp
+  # the account's rules: in link/net, but they need neither libcurl nor libobs
+  ../../src/link/net/oauth.cpp
 )
 target_include_directories(jbm_unit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../deps)
 find_package(Threads REQUIRED)

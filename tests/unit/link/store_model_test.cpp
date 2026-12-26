@@ -23,9 +23,11 @@ TEST_CASE("bad_store_is_unlinked: R115 a broken account file counts as not linke
 	bad = good;
 	bad.refresh.clear();
 	CHECK_FALSE(read_link(bad).has_value());
-	bad = good;
-	bad.channel_id = 0;
-	CHECK_FALSE(read_link(bad).has_value());
+	// the channel is not what makes a link: it can be asked for again, the code cannot
+	RawLink unknown = good;
+	unknown.channel_id = 0;
+	REQUIRE(read_link(unknown).has_value());
+	CHECK(read_link(unknown)->channel_id == 0);
 }
 
 TEST_CASE("R93 R99: the settings keep the name in use and the newest version seen")

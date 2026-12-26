@@ -1,5 +1,5 @@
-"""The link probe (link_probe.cpp: the module's socket code in a program of its own, driven over stdin and stdout) and a
-TCP proxy that plays the bad networks. Both run without OBS."""
+"""The probes (link_probe.cpp and account_probe.cpp: the module's socket and account code in programs of their own, driven
+over stdin and stdout) and a TCP proxy that plays the bad networks. All run without OBS."""
 import queue
 import re
 import select
@@ -9,6 +9,7 @@ import threading
 import time
 
 PROBE = "/probe/link_probe"
+ACCOUNT_PROBE = "/probe/account_probe"
 BAD_NET = "/probe/bad_net.so"
 
 
@@ -17,11 +18,13 @@ class Probe:
     given to it, or with None what the machine trusts."""
 
     def __init__(self, urls, authority, env=None, token="test-token"):
-        import os
         trust = {} if authority is None else {"SSL_CERT_FILE": str(authority)}
-        environment = dict(os.environ, **trust, **(env or {}))
-        self.process = subprocess.Popen([PROBE, token, *urls], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.STDOUT, text=True, bufsize=1, env=environment)
+        self.start([PROBE, token, *urls], dict(trust, **(env or {})))
+
+    def start(self, command, env):
+        import os
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.STDOUT, text=True, bufsize=1, env=dict(os.environ, **env))
         self.lines = []
         self._new = queue.Queue()
         threading.Thread(target=self._read, daemon=True).start()
@@ -70,6 +73,13 @@ class Probe:
         if self.process.poll() is None:
             self.process.kill()
             self.process.wait(10)
+
+
+class AccountProbe(Probe):
+    """The account probe on the file `path`, talking to the given ports on localhost."""
+
+    def __init__(self, path, *ports, env=None):
+        self.start([ACCOUNT_PROBE, str(path), *(f"https://localhost:{port}" for port in ports)], env or {})
 
 
 class Proxy:

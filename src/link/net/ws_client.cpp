@@ -1,5 +1,6 @@
 #include "link/net/ws_client.hpp"
 
+#include "link/net/curl_call.hpp"
 #include "link/net/curl_global.hpp"
 
 #include <curl/curl.h>
@@ -14,23 +15,6 @@ constexpr long CONNECT_TIMEOUT_MS = 10000; // name look-up, TCP and TLS
 constexpr long UPGRADE_TIMEOUT_MS = 15000; // the whole of open()
 // The server's messages are a few hundred bytes; this only bounds what a broken one could make us collect.
 constexpr std::size_t MESSAGE_MAX_BYTES = 2 * 1024 * 1024;
-
-int progress(void *abort, curl_off_t, curl_off_t, curl_off_t, curl_off_t)
-{
-	return (*static_cast<const std::function<bool()> *>(abort))() ? 1 : 0;
-}
-
-WsClient::Open classify(CURLcode code, CURL *easy)
-{
-	long status = 0;
-	curl_easy_getinfo(easy, CURLINFO_RESPONSE_CODE, &status);
-	if (status != 0)
-		return WsClient::Open::Http;
-	if (code == CURLE_PEER_FAILED_VERIFICATION || code == CURLE_SSL_CACERT_BADFILE ||
-	    code == CURLE_SSL_ISSUER_ERROR)
-		return WsClient::Open::Tls;
-	return WsClient::Open::Transport;
-}
 
 } // namespace
 
@@ -57,21 +41,15 @@ WsClient::Open WsClient::open(const std::string &url, const std::function<bool()
 	char detail[CURL_ERROR_SIZE] = "";
 	curl_easy_setopt(easy, CURLOPT_URL, url.c_str());
 	curl_easy_setopt(easy, CURLOPT_CONNECT_ONLY, 2L); // stop after the WebSocket upgrade
-	curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
-	// Without it curl_easy_cleanup waits for a name look-up that hangs, and OBS with it.
-	curl_easy_setopt(easy, CURLOPT_QUICK_EXIT, 1L);
+	curl_prepare(easy, abort);
 	curl_easy_setopt(easy, CURLOPT_CONNECTTIMEOUT_MS, CONNECT_TIMEOUT_MS);
 	curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, UPGRADE_TIMEOUT_MS);
-	// libcurl calls this at least once a second while it connects.
-	curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
-	curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, progress);
-	curl_easy_setopt(easy, CURLOPT_XFERINFODATA, const_cast<std::function<bool()> *>(&abort));
 	curl_easy_setopt(easy, CURLOPT_ERRORBUFFER, detail);
 	const CURLcode code = curl_easy_perform(easy);
 	curl_easy_setopt(easy, CURLOPT_ERRORBUFFER, nullptr);
 	if (code != CURLE_OK) {
 		error_ = detail[0] ? detail : curl_easy_strerror(code);
-		const Open result = classify(code, easy);
+		const Open result = curl_failure(code, easy);
 		curl_easy_cleanup(easy);
 		return result;
 	}
