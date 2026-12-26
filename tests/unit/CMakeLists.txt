@@ -42,4 +42,6 @@ find_package(Threads REQUIRED)
 target_link_libraries(jbm_unit PRIVATE jbm_core jbl_core Threads::Threads)
 # view_test.cpp reads the locale files of the «JeetBot» module
 target_compile_definitions(jbm_unit PRIVATE JB_REPO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
+# MSVC prints a std::string_view only with the whole <ostream>, which doctest otherwise leaves out
+target_compile_definitions(jbm_unit PRIVATE DOCTEST_CONFIG_USE_STD_HEADERS)
 add_test(NAME jbm_unit COMMAND jbm_unit)
