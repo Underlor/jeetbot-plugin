@@ -34,7 +34,8 @@ public:
 	bool attached_to(const obs_source_t *source) const;
 	bool attached() const;
 
-	// What the callback cannot ask libobs: set by the UI thread, read by the audio thread.
+	// What the callback cannot ask libobs: set by the UI thread, read by the audio thread. «Monitor Only» is also set
+	// by the source's signal while the callback is on it, without waiting for the next look.
 	void set_monitor_only(bool on) { monitor_only_.store(on, std::memory_order_relaxed); }
 	// The audio tracks viewers hear; kAnyTrack during a check, 0 when neither.
 	void set_tracks(uint32_t tracks) { tracks_.store(tracks, std::memory_order_relaxed); }
@@ -46,6 +47,9 @@ public:
 private:
 	// The capture callback, on the thread that delivers the source's audio. It lives alone in tap_cb.cpp.
 	static void capture_cb(void *param, obs_source_t *source, const audio_data *data, bool muted);
+	// "audio_monitoring" of the tapped source, on the thread that changes it. It takes no mutex: detach_held, which
+	// holds mutex_, waits for it.
+	static void monitoring_cb(void *param, calldata_t *data);
 	void detach_held(); // mutex_ held
 
 	SpscRing &ring_;

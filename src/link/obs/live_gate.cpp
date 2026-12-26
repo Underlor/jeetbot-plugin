@@ -9,7 +9,7 @@ namespace jbl {
 namespace {
 
 constexpr const char *kStopSignals[] = {"stopping", "stop"};
-constexpr const char *kStartSignals[] = {"starting", "start"};
+constexpr const char *kStartSignals[] = {"starting"};
 
 // Every output that sends to a streaming service, each with a reference. Nothing is done with them inside the
 // enumeration, which holds libobs's list of outputs.
@@ -152,7 +152,9 @@ void LiveGate::on_stop(Output &o)
 	changed_();
 }
 
-// A start during a delayed stop never makes the output inactive, so the mark has to go here.
+// A start during a delayed stop never makes the output inactive, so the mark has to go here, on «starting», which
+// comes at every press of «Start». Not on "start": with a delay it comes when the delay has run out, also after a
+// «Stop» pressed sooner than that.
 void LiveGate::on_start(Output &o)
 {
 	o.state.fetch_and(static_cast<uint8_t>(~kStopping));

@@ -116,7 +116,7 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R112 | Two copies of OBS share one settings folder: both stay linked, and only one of them listens at a time. | unit, bench |
 | R113 | The account owns no channel: it is not linked, and the dock says it has no JeetBot channel. | unit |
 | R114 | «Disconnect account»: the session ends, the sign-in is revoked on the server, and its file is deleted, also when the server does not answer. | unit, bench |
-| R115 | The file with the sign-in is broken or comes from another Windows user: the plugin counts as not linked and sets the file aside as `.bad`. It cannot be written: the link works until OBS closes, and the dock says to link again after a restart. | unit, bench, manual |
+| R115 | The file with the sign-in is broken or comes from another Windows user: the plugin counts as not linked and sets the file aside as `.bad`. It cannot be opened just now, for example while an antivirus holds it: it is left as it is and read at the next start. It cannot be written: the link works until OBS closes, and the dock says to link again after a restart. | unit, bench, manual |
 | R116 | The account is linked again to another channel during a stream: listening to the old one ends first, and the new session belongs to the new channel. | bench |
 | R119 | The two modules, «Jeetbot Volume» (your own level in the headphones) and «JeetBot», are installed apart. With only one of them installed, it works on its own. The «Jeetbot Volume» module opens no network connection, with or without the other. | bench, manual |
 | R120 | OBS older than 31.1: a module copied in by hand writes one line to the log and does nothing; the installer refuses, as before. | unit, manual |

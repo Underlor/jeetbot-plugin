@@ -54,6 +54,13 @@ int64_t number_of(const HttpReply &reply, const char *key)
 	return json_int(json_member(reply.body, key));
 }
 
+// "expires_in" in ms. No real one comes near the limit, which keeps the sums with it from overflowing.
+int64_t lifetime_ms(const HttpReply &reply)
+{
+	constexpr int64_t kMaxS = 10LL * 365 * 24 * 3600;
+	return std::clamp<int64_t>(number_of(reply, "expires_in"), 0, kMaxS) * 1000;
+}
+
 // How a call that gave nothing ended, for the log: no text of the server's in it.
 std::string outcome_of(const HttpReply &reply)
 {
@@ -107,7 +114,7 @@ void Account::begin_link()
 	}
 	const std::string device_code = text_of(reply, "device_code");
 	const std::string user_code = text_of(reply, "user_code");
-	const int64_t expires_ms = number_of(reply, "expires_in") * 1000;
+	const int64_t expires_ms = lifetime_ms(reply);
 	if (reply.status != 200 || device_code.empty() || user_code.empty() || expires_ms == 0) {
 		owner_.log("could not ask for a code: " + outcome_of(reply));
 		link_failed(AccountEvent::Why::NoAnswer, reply.outcome);
@@ -187,7 +194,7 @@ bool Account::take_access(const HttpReply &reply)
 	std::string access = reply.status == 200 ? text_of(reply, "access_token") : std::string();
 	if (access.empty())
 		return false;
-	const int64_t expires_at = now_ms_() + number_of(reply, "expires_in") * 1000;
+	const int64_t expires_at = now_ms_() + lifetime_ms(reply);
 	const std::lock_guard<std::mutex> lock(mutex_);
 	access_ = std::move(access);
 	expires_at_ms_ = expires_at;

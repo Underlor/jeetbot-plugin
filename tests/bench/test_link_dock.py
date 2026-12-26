@@ -226,6 +226,20 @@ def test_the_links_and_the_button_in_a_live_stream(bench):
     req(bench, "link_dock_show", {"show": False})
 
 
+def test_a_hidden_dock_fits_the_phrase_when_it_is_shown(bench):
+    """A long phrase takes many measurements to cut to its place: none are made for a dock that nobody sees."""
+    size_dock(bench)
+    put(bench, linked(status="listening", live=True, phrase=PHRASE))
+    assert widgets(bench)["phrase"]["text"] == PHRASE
+    req(bench, "link_dock_show", {"show": False})
+    put(bench, linked(status="listening", live=True, phrase=LONG_PHRASE))
+    assert widgets(bench)["phrase"]["text"] == PHRASE
+    req(bench, "link_dock_show", {"show": True})
+    phrase = wait_until(lambda: (text := widgets(bench)["phrase"]["text"]) != PHRASE and text, what="the new phrase")
+    assert phrase.startswith("…") and phrase.endswith("в конце стрима"), phrase
+    req(bench, "link_dock_show", {"show": False})
+
+
 # ---- the buttons ------------------------------------------------------------------------------------------------
 def test_connect_cancel_and_the_code(bench, link_server, sine):
     """R71, R108: «Connect» asks for a code and opens the page to check it; «Open again» opens it again, «Cancel» gives

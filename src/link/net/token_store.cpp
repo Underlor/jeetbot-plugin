@@ -3,6 +3,8 @@
 #include <obs-data.h>
 #include <util/platform.h>
 
+#include <cstdio>
+
 #ifndef _WIN32
 #include <fcntl.h>
 #include <sys/stat.h>
@@ -84,8 +86,16 @@ std::optional<Link> read_file(const std::string &path)
 std::optional<Link> load(const std::string &path)
 {
 	const std::string backup = path + ".bak";
-	if (!os_file_exists(path.c_str()) && !os_file_exists(backup.c_str()))
+	const std::string &first = os_file_exists(path.c_str()) ? path : backup;
+	if (!os_file_exists(first.c_str()))
 		return std::nullopt;
+	// An antivirus may hold the file for a moment, which says nothing about what is in it.
+	FILE *file = os_fopen(first.c_str(), "rb");
+	if (!file) {
+		jb_log(LOG_WARNING, "the saved sign-in is not readable now; it is left for the next start");
+		return std::nullopt;
+	}
+	fclose(file);
 	std::optional<Link> link = read_file(path);
 	if (link)
 		return link;

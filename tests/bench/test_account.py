@@ -206,6 +206,24 @@ def test_a_file_that_cannot_be_read_is_set_aside(stand, content):
     assert stand.saved_token()
 
 
+def test_a_file_held_by_another_program_is_left_alone(stand):
+    """R115: a file that cannot be opened just now is not a broken one: it stays, and the next start reads it."""
+    probe = stand.probe()
+    stand.link(probe)
+    probe.quit()
+    content = stand.file.read_bytes()
+    backup = stand.file.with_name("link.json.bak")
+    backup.write_bytes(content)
+    stand.file.chmod(0)  # as an antivirus that holds it for a moment
+    held = stand.probe()
+    held.expect("not readable now")
+    held.quit()
+    stand.file.chmod(0o600)
+    assert stand.file.read_bytes() == content and backup.read_bytes() == content
+    assert not stand.file.with_name("link.json.bad").exists()
+    stand.probe().expect("^linked ")
+
+
 def test_a_file_that_cannot_be_written(stand, tmp_path):
     """R115: the link works and says that it was not saved."""
     (tmp_path / "taken").write_text("a file where the folder should be")

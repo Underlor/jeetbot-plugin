@@ -22,6 +22,11 @@ inline void curl_prepare(CURL *easy, const std::function<bool()> &abort)
 	curl_easy_setopt(easy, CURLOPT_NOSIGNAL, 1L);
 	// Without it curl_easy_cleanup waits for a name look-up that hangs, and OBS with it.
 	curl_easy_setopt(easy, CURLOPT_QUICK_EXIT, 1L);
+#ifdef _WIN32
+	// Schannel refuses the connection when the revocation list cannot be reached (a proxy, an antivirus). A certificate
+	// that is known to be revoked is still refused.
+	curl_easy_setopt(easy, CURLOPT_SSL_OPTIONS, static_cast<long>(CURLSSLOPT_REVOKE_BEST_EFFORT));
+#endif
 	curl_easy_setopt(easy, CURLOPT_NOPROGRESS, 0L);
 	curl_easy_setopt(easy, CURLOPT_XFERINFOFUNCTION, curl_progress);
 	curl_easy_setopt(easy, CURLOPT_XFERINFODATA, const_cast<std::function<bool()> *>(&abort));

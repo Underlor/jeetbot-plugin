@@ -340,6 +340,24 @@ def test_start_during_delayed_stop(bench, mic, rtmp):
     wait_link(bench, "not live", live=False)
 
 
+def test_stop_sooner_than_the_delay(bench, mic, rtmp):
+    """R74: «Stop» pressed before the delay has run out. The output still connects when it has, although it was told to
+    stop, and nothing is sent then either."""
+    connected = f"Connection to {SECOND[0]}"
+    before = log_count(connected)
+    start_second(bench, delay=20)
+    wait_link(bench, "live", live=True, send_open=True)
+    assert_heard(bench)
+    second(bench, "stop")
+    assert log_count(connected) == before, "the delay ran out before «Stop»"
+    wait_link(bench, "not live at the stop", live=False, send_open=False, attached=False)
+    ring(bench)
+    wait_until(lambda: not second_active(bench), ceiling=90, what="the delayed part over")
+    assert log_count(connected) > before, "the delayed start never came"
+    got = ring(bench)
+    assert got["samples"] == 0, got
+
+
 # ---- R78: what viewers do not hear is zeroes --------------------------------------------------------------------
 def fader(bench, mul):
     bench.ws.set_input_volume("mic", vol_mul=mul)
@@ -463,6 +481,22 @@ def test_monitor_only_is_zero(bench, mic, rtmp):
     assert_heard(bench)
     bench.ws.set_input_audio_monitor_type("mic", "OBS_MONITORING_TYPE_MONITOR_ONLY")
     assert_zeroes(bench)
+    stop_stream(bench)
+
+
+@pytest.mark.skipif(SERIES == "33", reason="OBS 33 has no «Monitor Only»")
+def test_monitor_only_is_noticed_at_once(bench, mic, rtmp):
+    """R78: «Monitor Only» switched during a stream is taken from the source's signal, without a look at the world: no
+    more than the 100 ms frame that was being filled still carries sound."""
+    start_stream(bench)
+    assert_heard(bench)
+    req(bench, "link_freeze", {"on": True})
+    bench.ws.set_input_audio_monitor_type("mic", "OBS_MONITORING_TYPE_MONITOR_ONLY")
+    got = window(bench)
+    assert got["sound_samples"] <= 4800, got  # one frame at 48 kHz
+    bench.ws.set_input_audio_monitor_type("mic", "OBS_MONITORING_TYPE_NONE")
+    assert_heard(bench)
+    req(bench, "link_freeze", {"on": False})
     stop_stream(bench)
 
 

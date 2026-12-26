@@ -168,8 +168,17 @@ void PhraseBox::changeEvent(QEvent *e)
 		fit();
 }
 
+void PhraseBox::showEvent(QShowEvent *e)
+{
+	QLabel::showEvent(e);
+	fit();
+}
+
 void PhraseBox::fit()
 {
+	// a long phrase takes many measurements: none while nobody sees it
+	if (!isVisible())
+		return;
 	const QFontMetrics fm = fontMetrics();
 	const auto height = [&](const QString &text) {
 		return fm.boundingRect(QRect(0, 0, width(), 100000), Qt::TextWordWrap, text).height();

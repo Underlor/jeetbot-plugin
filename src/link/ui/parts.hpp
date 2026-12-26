@@ -77,6 +77,7 @@ public:
 protected:
 	void resizeEvent(QResizeEvent *) override;
 	void changeEvent(QEvent *) override;
+	void showEvent(QShowEvent *) override;
 
 private:
 	void fit();

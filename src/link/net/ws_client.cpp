@@ -47,6 +47,8 @@ WsClient::Open WsClient::open(const std::string &url, const std::function<bool()
 	curl_easy_setopt(easy, CURLOPT_ERRORBUFFER, detail);
 	const CURLcode code = curl_easy_perform(easy);
 	curl_easy_setopt(easy, CURLOPT_ERRORBUFFER, nullptr);
+	// On Windows (Schannel) the limit would go on for the sends: every one fails once it has passed since the start.
+	curl_easy_setopt(easy, CURLOPT_TIMEOUT_MS, 0L);
 	if (code != CURLE_OK) {
 		error_ = detail[0] ? detail : curl_easy_strerror(code);
 		const Open result = curl_failure(code, easy);

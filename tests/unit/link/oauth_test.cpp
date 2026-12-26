@@ -31,6 +31,7 @@ struct World {
 	bool me_answers = true;
 	std::vector<HttpRequest> requests;
 	int issued = 0;
+	std::string code_lifetime = "1800", token_lifetime = "3600"; // expires_in, seconds
 
 	// the file and the clock
 	std::optional<Link> file;
@@ -72,7 +73,8 @@ struct World {
 	HttpReply tokens(const std::string &refresh)
 	{
 		return answer(200, R"({"access_token":"access-secret-)" + std::to_string(++issued) +
-					   R"(","expires_in":3600,"refresh_token":")" + refresh + R"("})");
+					   R"(","expires_in":)" + token_lifetime + R"(,"refresh_token":")" + refresh +
+					   R"("})");
 	}
 
 	HttpReply serve(const HttpRequest &request)
@@ -91,9 +93,11 @@ struct World {
 	HttpReply route(const HttpRequest &request)
 	{
 		if (has(request.url, "/o/device-authorization/"))
-			return answer(200,
-				      R"({"device_code":"device-secret","user_code":"ABCD1234","expires_in":1800,)"
-				      R"("interval":5,"verification_uri_complete":"https://jeetbot.cc/elsewhere"})");
+			return answer(
+				200,
+				R"({"device_code":"device-secret","user_code":"ABCD1234","expires_in":)" +
+					code_lifetime +
+					R"(,"interval":5,"verification_uri_complete":"https://jeetbot.cc/elsewhere"})");
 		if (has(request.url, "/o/revoke_token/"))
 			return answer(200, "");
 		if (has(request.url, "/api/oauth/me/")) {
@@ -205,6 +209,19 @@ TEST_CASE("the code is shown, asked about once per interval, and links the accou
 	const size_t before = w.requests.size();
 	w.account.begin_link();
 	CHECK(w.requests.size() == before);
+}
+
+TEST_CASE("an absurd lifetime from the server is cut to ten years, not overflowed")
+{
+	World w;
+	// more seconds than fit into 64 bits as milliseconds
+	w.code_lifetime = w.token_lifetime = "9300000000000000";
+	w.account.begin_link();
+	REQUIRE(w.last().kind == Kind::Code);
+	CHECK(w.last().expires_in_ms == 10LL * 365 * 24 * 3600 * 1000);
+	w.code_state = "approved";
+	w.wait(5000);
+	CHECK(w.account.access_token(false) == "access-secret-1");
 }
 
 TEST_CASE("R108: a refused code ends the linking")
