@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <initializer_list>
+#include <string>
 #include <vector>
 
 using namespace jbl;
@@ -147,4 +149,20 @@ TEST_CASE("R84 R88: the time a computer slept is not filled")
 	CHECK(filler.zeros_due(3600010, 0, 48000) == 480);
 	filler.reset();
 	CHECK(filler.zeros_due(7200000, 0, 48000) == 0);
+}
+
+TEST_CASE("the level of a message is its loudest sample, whatever its sign")
+{
+	const auto bytes = [](std::initializer_list<int16_t> samples) {
+		std::string out;
+		for (const int16_t s : samples) {
+			out.push_back(static_cast<char>(static_cast<uint16_t>(s) & 0xff));
+			out.push_back(static_cast<char>(static_cast<uint16_t>(s) >> 8));
+		}
+		return out;
+	};
+	CHECK(peak_s16le("") == 0.0f);
+	CHECK(peak_s16le(bytes({0, 0, 0})) == 0.0f);
+	CHECK(peak_s16le(bytes({100, -16384, 200})) == 0.5f);
+	CHECK(peak_s16le(bytes({-32768, 1})) == 1.0f);
 }

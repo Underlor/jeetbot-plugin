@@ -39,6 +39,11 @@ int Hosts::index() const
 	return index_;
 }
 
+std::string Hosts::site() const
+{
+	return std::string("https://") + kDomains[index_];
+}
+
 std::string Hosts::api() const
 {
 	return std::string("https://apiv2.") + kDomains[index_];
@@ -51,7 +56,7 @@ std::string Hosts::socket() const
 
 std::string Hosts::link_page(std::string_view user_code) const
 {
-	return std::string("https://") + kDomains[index_] + "/oauth/device?user_code=" + std::string(user_code);
+	return site() + "/oauth/device?user_code=" + std::string(user_code);
 }
 
 } // namespace jbl

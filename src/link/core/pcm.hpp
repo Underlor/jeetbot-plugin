@@ -3,12 +3,16 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <vector>
 
 namespace jbl {
 
 inline constexpr uint32_t kSendRate = 16000;             // Hz, mono, signed 16 bit
 inline constexpr size_t kPacketSamples = kSendRate / 10; // 100 ms: one audio message
+
+// The loudest sample of a message of signed 16 bit little-endian audio, 0 to 1.
+float peak_s16le(std::string_view bytes);
 
 // From the OBS mix rate, any rate, to kSendRate: a Kaiser-windowed sinc low-pass in polyphase form.
 class Resampler {

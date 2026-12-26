@@ -11,6 +11,7 @@ add_library(
   sio.cpp
   source_pick.cpp
   store_model.cpp
+  view.cpp
 )
 target_include_directories(jbl_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/../..)
 target_compile_features(jbl_core PUBLIC cxx_std_17)

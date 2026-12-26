@@ -46,12 +46,12 @@ Status status_line(const Facts &f, const Decision &d, bool refused, bool checkin
 		return Status::NoConnection;
 	if (!f.enabled)
 		return Status::Off;
+	// "listening" and "checking" mean that the microphone is heard: a muted one is said to be muted
+	if (f.muted)
+		return Status::Muted;
 	if (checking)
 		return Status::Checking;
-	// "listening" means that the microphone is heard: a muted one is said to be muted
-	if (d.want_socket && !f.muted)
-		return Status::Listening;
-	return f.muted ? Status::Muted : Status::Waiting;
+	return d.want_socket ? Status::Listening : Status::Waiting;
 }
 
 } // namespace

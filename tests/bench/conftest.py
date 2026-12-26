@@ -15,6 +15,7 @@ TLS = "/opt/bench/tls"  # certificates of the test authority the image trusts (D
 def bench():
     """The bench of this container. The leak count of a run without our modules is taken first."""
     b = Bench()
+    b.close_link_dock()
     b.baseline_leaks()
     os.makedirs(SHOTS, exist_ok=True)
     yield b

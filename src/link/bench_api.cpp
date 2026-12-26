@@ -14,6 +14,7 @@
 #include <string>
 
 #include "link/session.hpp"
+#include "link/ui/dock.hpp"
 #include "shared/log.hpp"
 
 // Test code called by our own tests: no input hardening.
@@ -73,18 +74,18 @@ void state_of_outputs(obs_data_t *answer)
 	obs_data_set_array(answer, "outputs", array);
 }
 
+const char *const kStatuses[] = {"not_linked", "no_microphone", "choose_microphone", "refused", "no_connection",
+				 "off",        "checking",      "listening",         "muted",   "waiting"};
+const char *const kWhys[] = {"denied", "expired", "no_channel", "no_answer"};
+
 const char *status_name(Status status)
 {
-	static const char *const names[] = {"not_linked",    "no_microphone", "choose_microphone", "refused",
-					    "no_connection", "off",           "checking",          "listening",
-					    "muted",         "waiting"};
-	return names[static_cast<int>(status)];
+	return kStatuses[static_cast<int>(status)];
 }
 
 const char *why_name(AccountEvent::Why why)
 {
-	static const char *const names[] = {"denied", "expired", "no_channel", "no_answer"};
-	return names[static_cast<int>(why)];
+	return kWhys[static_cast<int>(why)];
 }
 
 void sources_of(obs_data_t *answer)
@@ -120,6 +121,54 @@ void session_of(const SessionState &s, obs_data_t *answer)
 	obs_data_set_string(answer, "newer_version", s.newer_version.c_str());
 }
 
+template<typename E> E named(const char *const *names, int count, const std::string &name, E otherwise)
+{
+	for (int i = 0; i < count; i++)
+		if (name == names[i])
+			return static_cast<E>(i);
+	return otherwise;
+}
+
+// The state a screenshot shows: what `request` names, over an empty state of the same name of the service and the same
+// microphone.
+SessionState state_from(obs_data_t *request, const SessionState &now)
+{
+	const auto text = [request](const char *key) {
+		return std::string(obs_data_get_string(request, key));
+	};
+	const auto flag = [request](const char *key, bool otherwise) {
+		return obs_data_has_user_value(request, key) ? obs_data_get_bool(request, key) : otherwise;
+	};
+	SessionState s;
+	s.site = now.site;
+	s.mic = now.mic;
+	s.linked = flag("linked", false);
+	s.linking = flag("linking", false);
+	s.user_code = text("user_code");
+	s.link_page = text("link_page");
+	if (!text("link_failed").empty())
+		s.link_failed = named(kWhys, 4, text("link_failed"), AccountEvent::Why::NoAnswer);
+	s.link_failure = flag("link_tls", false) ? WsClient::Open::Tls : WsClient::Open::Ok;
+	s.disconnected = flag("disconnected", false);
+	s.saved = flag("saved_link", true);
+	s.channel_name = text("channel");
+	s.status = named(kStatuses, 10, text("status"), Status::NotLinked);
+	if (!text("refusal").empty())
+		s.refusal = server_error(text("refusal"));
+	s.insecure = flag("insecure", false);
+	s.unreachable = flag("unreachable", false);
+	s.listen = flag("listen", true);
+	s.live = flag("live", false);
+	s.check_left_ms = obs_data_get_int(request, "check_left_ms");
+	s.phrase = text("phrase");
+	s.newer_version = text("newer_version");
+	s.mic.found = flag("mic_found", true);
+	if (!text("mic_name").empty())
+		s.mic.name = text("mic_name");
+	s.mic.lost_at_ms = flag("mic_lost", false) ? std::optional<int64_t>(0) : std::nullopt;
+	return s;
+}
+
 } // namespace
 
 struct BenchAccess {
@@ -153,6 +202,22 @@ struct BenchAccess {
 		obs_data_set_array(answer, "saved", saved);
 		sources_of(answer);
 		state_of_outputs(answer);
+	}
+
+	static void dock(Session &, obs_data_t *, obs_data_t *answer) { dock_bench_info(answer); }
+
+	static void dock_show(Session &, obs_data_t *request, obs_data_t *)
+	{
+		dock_bench_show(obs_data_get_bool(request, "show"));
+	}
+
+	// Puts a state on the dock that the test names field by field: from now on the session looks at nothing, until
+	// link_freeze takes that off.
+	static void show(Session &s, obs_data_t *request, obs_data_t *)
+	{
+		s.bench_.frozen = true;
+		s.state_ = state_from(request, s.state_);
+		s.changed();
 	}
 
 	// Takes everything out of the ring and says what was in it. Only without a socket, which reads the ring itself.
@@ -308,15 +373,12 @@ struct Request {
 	Command command;
 };
 
-Request g_requests[] = {{"link_state", BenchAccess::state},
-			{"link_ring", BenchAccess::ring},
-			{"link_mode", BenchAccess::mode},
-			{"link_freeze", BenchAccess::freeze},
-			{"link_choose", BenchAccess::choose},
-			{"link_action", BenchAccess::action},
-			{"link_advance", BenchAccess::advance},
-			{"link_output", BenchAccess::output},
-			{"link_push_to_talk", BenchAccess::push_to_talk},
+Request g_requests[] = {{"link_state", BenchAccess::state},         {"link_dock", BenchAccess::dock},
+			{"link_dock_show", BenchAccess::dock_show}, {"link_show", BenchAccess::show},
+			{"link_ring", BenchAccess::ring},           {"link_mode", BenchAccess::mode},
+			{"link_freeze", BenchAccess::freeze},       {"link_choose", BenchAccess::choose},
+			{"link_action", BenchAccess::action},       {"link_advance", BenchAccess::advance},
+			{"link_output", BenchAccess::output},       {"link_push_to_talk", BenchAccess::push_to_talk},
 			{"link_channel", BenchAccess::channel}};
 
 // Requests run on obs-websocket's threads: the command runs on T-UI and this thread waits for it.

@@ -29,6 +29,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "link/bench_api.hpp"
 #endif
 #include "link/session.hpp"
+#include "link/ui/dock.hpp"
 #include "shared/log.hpp"
 #include "shared/mon_api.hpp"
 
@@ -65,6 +66,7 @@ bool obs_module_load(void)
 	jb_log(LOG_INFO, "loaded %s from %s", PLUGIN_VERSION, obs_get_module_binary_path(obs_current_module()));
 	jb_log(LOG_INFO, "network: %s", jbl::curl_library().c_str());
 	g_session = std::make_unique<jbl::Session>();
+	jbl::dock_create(*g_session);
 #ifdef JBM_BENCH_HOOKS
 	jb_log(LOG_WARNING, "bench hooks compiled in");
 	jbl::bench_load(*g_session);
@@ -85,6 +87,7 @@ void obs_module_unload(void)
 #ifdef JBM_BENCH_HOOKS
 	jbl::bench_unload();
 #endif
+	jbl::dock_destroy();
 	g_session.reset();
 	jb_log(LOG_INFO, "unloaded");
 }

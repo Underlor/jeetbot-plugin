@@ -78,10 +78,14 @@ target_sources(
     src/link/obs/mic_tap.cpp
     src/link/obs/sources.cpp
     src/link/obs/tap_cb.cpp
+    src/link/ui/dock.cpp
+    src/link/ui/link_view.cpp
+    src/link/ui/mic_view.cpp
+    src/link/ui/parts.cpp
 )
 target_link_libraries(
   jeetbot-link
-  PRIVATE jbl_core jbm_core jb_shared OBS::libobs OBS::obs-frontend-api
+  PRIVATE jbl_core jbm_core jb_shared OBS::libobs OBS::obs-frontend-api Qt6::Core Qt6::Widgets
 )
 
 if(WIN32)

@@ -219,6 +219,17 @@ bool Session::choose_mic(const std::string &uuid)
 	return true;
 }
 
+float Session::take_level()
+{
+	return socket_ ? socket_->take_peak() : 0.0f;
+}
+
+void Session::dock_shown()
+{
+	config_.dock_shown_once = true;
+	save_config();
+}
+
 // ---- one look ------------------------------------------------------------------------------------------------------
 
 void Session::look()
@@ -257,6 +268,7 @@ void Session::look()
 	state_.check_left_ms = check_left(check_since_, now);
 	state_.newer_version = newer_version(config_.latest_seen, PLUGIN_VERSION) ? config_.latest_seen : "";
 	state_.mic = mic_.state();
+	state_.site = site();
 	save_config();
 	announce();
 }
@@ -321,6 +333,7 @@ void Session::close_socket()
 	++generation_;
 	sock_ = Sock::Closed;
 	state_.phrase.clear();
+	state_.unreachable = false;
 	// a refusal that was about to be asked again says nothing about the next session
 	if (refusal_ && reaction(refusal_->code) == Reaction::Retry)
 		refusal_.reset();
@@ -368,7 +381,10 @@ AccountOwner Session::account_owner()
 	};
 	owner.report = [this](WsClient::Open outcome) {
 		report_host(outcome);
-		ui_.post([this, outcome] { state_.insecure = outcome == WsClient::Open::Tls; });
+		ui_.post([this, outcome] {
+			state_.insecure = outcome == WsClient::Open::Tls;
+			state_.unreachable = outcome != WsClient::Open::Ok;
+		});
 	};
 	owner.event = [this](const AccountEvent &event) {
 		ui_.post([this, event] { on_account(event); });
@@ -473,6 +489,7 @@ void Session::on_link(const LinkEvent &event)
 	case LinkEvent::Kind::ConnectFailed:
 		sock_ = Sock::Down;
 		state_.insecure = event.open == WsClient::Open::Tls;
+		state_.unreachable = true;
 		jb_log(LOG_INFO, "could not connect: %s; again in %.1f s", event.text.c_str(),
 		       static_cast<double>(event.retry_ms) / 1000.0);
 		break;
@@ -483,12 +500,14 @@ void Session::on_link(const LinkEvent &event)
 	case LinkEvent::Kind::Listening:
 		sock_ = Sock::Listening;
 		refusal_.reset();
+		state_.unreachable = false;
 		break;
 	case LinkEvent::Kind::Refused:
 		on_refused(event.error);
 		break;
 	case LinkEvent::Kind::Lost:
 		sock_ = Sock::Down;
+		state_.unreachable = true;
 		jb_log(LOG_INFO, "the connection is over: %s; again in %.1f s", event.text.c_str(),
 		       static_cast<double>(event.retry_ms) / 1000.0);
 		break;
@@ -523,6 +542,12 @@ void Session::report_host(WsClient::Open outcome)
 	hosts_.report(outcome == WsClient::Open::Transport || outcome == WsClient::Open::Tls);
 }
 
+std::string Session::site()
+{
+	const std::lock_guard<std::mutex> lock(hosts_mutex_);
+	return hosts_.site();
+}
+
 std::string Session::api_url()
 {
 #ifdef JBM_BENCH_HOOKS
@@ -551,6 +576,7 @@ void Session::load_config()
 	hosts_ = Hosts(config_.host);
 	mic_.set_saved(config_.mics);
 	state_.listen = config_.listen;
+	state_.site = hosts_.site();
 	written_ = obs_data_get_json(config_data(config_));
 }
 

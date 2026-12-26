@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdlib>
 #include <numeric>
 
 namespace jbl {
@@ -47,6 +48,18 @@ int16_t to_s16(float v)
 }
 
 } // namespace
+
+float peak_s16le(std::string_view bytes)
+{
+	int loudest = 0;
+	for (size_t i = 0; i + 1 < bytes.size(); i += 2) {
+		const auto low = static_cast<uint8_t>(bytes[i]);
+		const auto high = static_cast<uint8_t>(bytes[i + 1]);
+		const auto sample = static_cast<int16_t>(low | (high << 8));
+		loudest = std::max(loudest, std::abs(static_cast<int>(sample)));
+	}
+	return static_cast<float>(loudest) / 32768.0f;
+}
 
 Resampler::Resampler(uint32_t in_rate)
 {

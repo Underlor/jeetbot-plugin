@@ -74,6 +74,9 @@ TEST_CASE("http_answer_is_not_a_transport_failure: R93 an answer of any kind sta
 TEST_CASE("R93: the remembered name is used at the next start")
 {
 	CHECK(Hosts(1).api() == "https://apiv2.jeetbot.app");
+	// the dock's links lead to the name in use
+	CHECK(Hosts(0).site() == "https://jeetbot.cc");
+	CHECK(Hosts(1).site() == "https://jeetbot.app");
 	CHECK(Hosts(7).index() == 0);
 	CHECK(Hosts(-1).index() == 0);
 }

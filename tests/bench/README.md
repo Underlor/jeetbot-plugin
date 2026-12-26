@@ -92,6 +92,12 @@ With the bench hooks the module registers the vendor `jeetbot_link_bench`, which
 the tap put into the ring and what the live gate says; `link_freeze` stops it looking at the world, so that what still
 changes is done by a signal handler alone.
 
+`test_link_dock.py`: the module's dock. It saves a PNG of every state (put on the dock by `link_show`, which also stops
+the module looking at the world) in a dark and a light theme, at 340 and at 230 px, for a person to compare with the
+volume dock, and asserts that nothing is cut or moves; then it presses the real buttons with the mouse against the fake
+server. `link_dock` reports the widgets, the open menu and the addresses the dock asked to open (a bench build opens no
+browser). The dock shows itself once after an installation, so `conftest.py` closes it before the other tests.
+
 ## Timing tests (local only)
 
 - `test_latency.py`: the delay of the twin against stock monitoring, the start latch and the resync, the stall, the save

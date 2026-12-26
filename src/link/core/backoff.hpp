@@ -27,6 +27,7 @@ public:
 	// false: the server answered, whatever it said.
 	void report(bool transport_failure);
 	int index() const;
+	std::string site() const; // the pages the user opens
 	std::string api() const;
 	std::string socket() const;
 	std::string link_page(std::string_view user_code) const;

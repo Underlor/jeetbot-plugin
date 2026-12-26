@@ -77,6 +77,8 @@ public:
 	void stop();
 	// Whether the thread has run to its end, so that stop() returns at once. Any thread.
 	bool done() const { return done_.load(); }
+	// The loudest sample of the messages sent since the last call, 0 to 1: what leaves the computer. Any thread.
+	float take_peak() { return peak_.exchange(0.0f); }
 
 private:
 	// How a connection ended: the wait before the next one, or none while the server's answer stands.
@@ -115,6 +117,7 @@ private:
 	LinkOwner owner_;
 	std::atomic<bool> stop_{false};
 	std::atomic<bool> done_{false};
+	std::atomic<float> peak_{0.0f};
 
 	// everything below belongs to the network thread
 	WsClient ws_;

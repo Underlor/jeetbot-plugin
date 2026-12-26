@@ -205,6 +205,9 @@ TEST_CASE("R81: a check listens without a stream, the track rule does not apply"
 	CHECK(d.may_send);
 	CHECK_FALSE(d.end_check);
 	CHECK(d.status == Status::Checking);
+	f.muted = true; // the words would never come: the reason is said, and the check goes on
+	CHECK(decide(f).status == Status::Muted);
+	CHECK(decide(f).may_send);
 
 	CHECK(on_air_for_viewers(false, true, false, 1.0f, 2, kAnyTrack));
 	CHECK(on_air_for_viewers(false, true, false, 1.0f, 0, kAnyTrack));
@@ -367,11 +370,11 @@ TEST_CASE("status_order: R72 R78 one status, the earlier one wins")
 	f.sock = Sock::Listening;
 	f.live = false;
 	f.check_left_ms = 1;
+	CHECK(decide(f).status == Status::Muted);
+	f.muted = false;
 	CHECK(decide(f).status == Status::Checking);
 	f.check_left_ms = 0;
 	f.live = true;
-	CHECK(decide(f).status == Status::Muted);
-	f.muted = false;
 	CHECK(decide(f).status == Status::Listening);
 	f.live = false;
 	CHECK(decide(f).status == Status::Waiting);

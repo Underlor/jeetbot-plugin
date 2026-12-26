@@ -318,6 +318,9 @@ class Bench:
         starts from them."""
         shutil.copy(PROFILE_SEED, PROFILE)
         shutil.rmtree(LINK_CONFIG, ignore_errors=True)  # no test starts with the account or the switch of another
+        os.makedirs(LINK_CONFIG)  # and no test starts with the «JeetBot» dock on the screen (it is shown once)
+        with open(f"{LINK_CONFIG}/config.json", "w") as f:
+            json.dump({"v": 1, "dock_shown_once": True}, f)
         # the routing-check results the plugin keeps go too, and the dock's not connected sources fold again; its
         # other settings stay
         if os.path.exists(PLUGIN_CONFIG):
@@ -331,6 +334,17 @@ class Bench:
             os.remove(f"{CONFIG}/basic/scenes/{f}")
         shutil.copy(SEED, f"{CONFIG}/basic/scenes/bench.json")
         subprocess.run(["python3", "/opt/bench/select_collection.py", CONFIG, "bench"], check=True)
+
+    def close_link_dock(self):
+        """The container's first OBS shows the «JeetBot» dock, as after an installation: it is closed, so that it does
+        not lie over the other dock in the tests that look at that one. Nothing to do where the module or its bench
+        interface is missing (OBS 30, a build without the hooks)."""
+        self.ensure_obs()
+        try:
+            self.ws.send("CallVendorRequest", {"vendorName": "jeetbot_link_bench", "requestType": "link_dock_show",
+                                               "requestData": {"show": False}}, raw=True)
+        except obsws.error.OBSSDKRequestError:
+            pass
 
     def seed_collection(self, collection, name="seeded", env=None):
         """Writes `collection` (the scene collection JSON as a dict) and starts OBS on it."""

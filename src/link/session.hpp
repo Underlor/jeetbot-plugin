@@ -42,11 +42,13 @@ struct SessionState {
 	Status status = Status::NotLinked;
 	std::optional<ServerError> refusal; // the one Status::Refused stands for
 	bool insecure = false;              // the last certificate check failed (R94)
+	bool unreachable = false;           // the last try to reach the server failed
 	bool listen = true;                 // the switch
 	bool live = false;                  // a stream is on: there is nothing to check (R83)
 	int64_t check_left_ms = 0;          // 0: no check is running
 	std::string phrase;                 // the last words recognised, "" while not connected
 	std::string newer_version;          // R99; "" when none is known
+	std::string site;                   // "https://" and the name in use: where the dock's links lead (R93)
 
 	MicState mic;
 };
@@ -74,6 +76,14 @@ public:
 	void check();                             // starts a check, or ends the one running (R81)
 	bool choose_mic(const std::string &uuid); // false when there is no such source
 
+	// The sources with sound to choose the microphone from, in the order of the list. Asked when the list is opened.
+	std::vector<SourceEntry> sources() const { return list_sources(); }
+	// The loudest sample sent to the server since the last call, 0 to 1.
+	float take_level();
+	// Whether the dock has been shown by itself, which happens once after the installation.
+	bool dock_shown_once() const { return config_.dock_shown_once; }
+	void dock_shown();
+
 private:
 	void look();
 	Facts facts(int64_t now) const;
@@ -94,6 +104,7 @@ private:
 
 	// any thread
 	void report_host(WsClient::Open outcome);
+	std::string site();
 	std::string api_url();
 	std::string socket_url();
 

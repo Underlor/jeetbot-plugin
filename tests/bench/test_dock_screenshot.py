@@ -21,18 +21,23 @@ TITLE_H = 22  # the floating dock's own title bar (no window manager here)
 BUTTONS_Y = 4 + 20 + 4 + 12  # the middle of the band's button row, under its padding and first row
 
 
+def set_ini(name, section, key, value):
+    """One setting of OBS's own file `name`. Only while OBS is closed: it writes the file on exit."""
+    path = f"{CONFIG}/{name}"
+    cp = configparser.ConfigParser(interpolation=None)
+    cp.optionxform = str
+    cp.read(path)
+    if not cp.has_section(section):
+        cp.add_section(section)
+    cp.set(section, key, value)
+    with open(path, "w") as f:
+        cp.write(f, space_around_delimiters=False)
+
+
 def set_language(lang):
     """OBS 31 and newer read the language from global.ini, older ones from user.ini; both are set."""
     for name in ("global.ini", "user.ini"):
-        path = f"{CONFIG}/{name}"
-        cp = configparser.ConfigParser(interpolation=None)
-        cp.optionxform = str
-        cp.read(path)
-        if not cp.has_section("General"):
-            cp.add_section("General")
-        cp.set("General", "Language", lang)
-        with open(path, "w") as f:
-            cp.write(f, space_around_delimiters=False)
+        set_ini(name, "General", "Language", lang)
 
 
 def xdo(*args):
@@ -66,13 +71,22 @@ def size_dock(w=340, h=280):
     return wait_until(dock_geometry, ceiling=20, what="the dock window")
 
 
-def grab(name, lang):
-    """PNG of the dock window as it is now, not resized (for the states that last a second or two)."""
-    x, y, w, h = wait_until(dock_geometry, ceiling=20, what="the dock window")
-    path = f"{SHOTS}/dock-{lang}-{name}.png"
+def grab_window(wid, name, region=None):
+    """PNG of one window (or of `region`, x y w h, of the screen) as it is now -> its path."""
+    if region is None:
+        g = dict(kv.split("=") for kv in xdo("getwindowgeometry", "--shell", wid).split())
+        region = int(g["X"]), int(g["Y"]), int(g["WIDTH"]), int(g["HEIGHT"])
+    x, y, w, h = region
+    path = f"{SHOTS}/{name}.png"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-i", os.environ.get("DISPLAY", ":99"),
                     "-vf", f"crop={w}:{h}:{x}:{y}", "-frames:v", "1", path], check=True)
     return path
+
+
+def grab(name, lang):
+    """PNG of the dock window as it is now, not resized (for the states that last a second or two)."""
+    wait_until(dock_geometry, ceiling=20, what="the dock window")
+    return grab_window(dock_window()[0], f"dock-{lang}-{name}")
 
 
 def shot(bench, name, lang, w=340, h=280):

@@ -28,6 +28,7 @@ add_executable(
   link/sio_test.cpp
   link/source_pick_test.cpp
   link/store_model_test.cpp
+  link/view_test.cpp
   listen_test.cpp
   routing_test.cpp
   selftest_test.cpp
@@ -39,4 +40,6 @@ add_executable(
 target_include_directories(jbm_unit PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../deps)
 find_package(Threads REQUIRED)
 target_link_libraries(jbm_unit PRIVATE jbm_core jbl_core Threads::Threads)
+# view_test.cpp reads the locale files of the «JeetBot» module
+target_compile_definitions(jbm_unit PRIVATE JB_REPO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/../..")
 add_test(NAME jbm_unit COMMAND jbm_unit)

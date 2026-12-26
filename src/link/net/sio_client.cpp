@@ -197,6 +197,9 @@ void SioClient::send_audio()
 {
 	if (!listening_ || !ws_.queue_empty() || backlog_.empty() || now_ms() < next_audio_ms_)
 		return;
+	const float peak = peak_s16le(backlog_.front());
+	for (float seen = peak_.load(); peak > seen && !peak_.compare_exchange_weak(seen, peak);) {
+	}
 	ws_.queue(codec_.encode_binary_event("asr_audio"), false);
 	ws_.queue(std::move(backlog_.front()), true);
 	backlog_.pop_front();
