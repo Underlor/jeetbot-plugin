@@ -139,6 +139,7 @@ private:
 	int64_t listening_since_ms_ = 0;
 	bool listening_ = false;
 	bool token_refused_ = false;
+	bool token_awaited_ = false; // there was none at the last sign-in
 	int failures_ = 0;
 
 	std::thread thread_; // last: it uses everything above

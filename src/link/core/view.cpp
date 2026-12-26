@@ -59,7 +59,8 @@ Line status_text(const StatusFacts &f)
 	case Status::Waiting:
 		break;
 	}
-	return {"Status.Waiting"};
+	// R94: known before the stream, from renewing the sign-in
+	return {f.insecure ? "Status.Insecure" : "Status.Waiting"};
 }
 
 const char *page_link_key(Page page)

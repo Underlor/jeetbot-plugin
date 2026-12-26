@@ -375,6 +375,19 @@ def test_refused_token_is_refreshed_once_at_once(stand):
     listening(probe)
 
 
+def test_a_new_token_is_waited_for_a_second(stand):
+    """R110: the new token is not there yet when it is asked for: one second, however long the pause of a lost
+    connection has grown; when it is still not there, that pause."""
+    server = stand.server()
+    server.script("authenticate", *[{"ok": False, "error": "unavailable"}] * 3, {"ok": False, "error": "token_invalid"})
+    probe = stand.probe(server.port, env={"LATE_TOKEN": "2"})
+    probe.expect("^token refused=1$")
+    assert int(probe.expect(r"^lost .*retry=(\d+)").group(1)) == 1000
+    probe.expect("^token refused=1$")
+    assert int(probe.expect(r"^lost .*retry=(\d+)").group(1)) >= 6000
+    listening(probe)
+
+
 def test_without_a_subscription_nothing_is_retried(stand):
     """R96: `subscription_required` leaves the client waiting for its owner: no new connection on its own."""
     server = stand.server()

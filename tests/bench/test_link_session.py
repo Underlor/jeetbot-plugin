@@ -393,6 +393,7 @@ def test_certificate_that_does_not_pass(bench, sine, tmp_path):
         write_link(refresh)
         start_obs(bench, server.port)
         add_devices(bench, sine())
+        wait_link(bench, "known before the stream", insecure=True, linked=True, status="waiting")
         press(bench, "check")
         wait_link(bench, "insecure", insecure=True, linked=True, status="no_connection")
         time.sleep(2)

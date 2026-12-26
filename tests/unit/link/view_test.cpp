@@ -133,6 +133,16 @@ TEST_CASE("R90 R94: a connection says that it tries again only after a try faile
 	CHECK(std::string(status_text(facts).key) == "Status.Insecure");
 }
 
+TEST_CASE("R94: a certificate that does not pass is said before the stream, not only when it starts")
+{
+	StatusFacts facts;
+	facts.status = Status::Waiting;
+	facts.unreachable = true;
+	CHECK(std::string(status_text(facts).key) == "Status.Waiting");
+	facts.insecure = true;
+	CHECK(std::string(status_text(facts).key) == "Status.Insecure");
+}
+
 TEST_CASE("R95 R96 R97 R98 R104 R113: what the server refuses, and the page that helps")
 {
 	const auto line = [](ServerError code) {

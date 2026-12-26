@@ -1,4 +1,5 @@
 // usage: link_probe <access token> <url> [<second url>]
+// With LATE_TOKEN=<n> the first n calls after a refusal find no token, as when a new one is on its way.
 // The socket code of the «JeetBot» module without OBS, for test_link_socket.py. The "microphone" is a ring this program
 // fills with 100 ms of sound ten times a second; every chunk carries its number, so the server can tell what arrived.
 // Every event is one line on stdout. Commands on stdin:
@@ -10,6 +11,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <thread>
@@ -90,8 +92,12 @@ int main(int argc, char **argv)
 	owner.url = [&] {
 		return urls[static_cast<size_t>(hosts.index()) % urls.size()];
 	};
+	const char *late = std::getenv("LATE_TOKEN");
+	int missing = late ? std::atoi(late) : 0;
 	owner.token = [&](bool refused) {
 		std::printf("token refused=%d\n", refused ? 1 : 0);
+		if (refused && missing-- > 0)
+			return std::string();
 		return token;
 	};
 	owner.event = [&](const jbl::LinkEvent &event) {

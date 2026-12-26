@@ -22,6 +22,7 @@ constexpr int64_t kTickMs = 20;
 constexpr int64_t kAudioGapMs = 84;
 constexpr size_t kBacklogMessages = 50; // five seconds
 constexpr int64_t kGoodbyeMs = 1000;    // waiting for the answer to asr_stop
+constexpr int64_t kTokenWaitMs = 1000;
 
 int64_t now_ms()
 {
@@ -364,9 +365,16 @@ void SioClient::sign_in()
 {
 	const std::string token = owner_.token(token_refused_);
 	if (token.empty()) {
-		lose("no access token yet");
+		// R110: the call above asked for a new one, which is there in a moment. The first time that is not a
+		// failure of the connection, whose pause may be 30 s by now.
+		if (token_awaited_)
+			lose("no access token yet");
+		else
+			end_ = End{kTokenWaitMs, false, "no access token yet"};
+		token_awaited_ = true;
 		return;
 	}
+	token_awaited_ = false;
 	ask(Waiting::Authenticate, "authenticate", authentication(token, setup_));
 }
 

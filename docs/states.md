@@ -101,7 +101,7 @@ Words used below: the "ear" is the per-source tick in the dock, for monitoring a
 | R91 | The network dies without closing the connection: noticed in at most 45 s, usually in about 10 s, and then as R90. | bench |
 | R92 | The server restarts or ends the plugin's session: as R90. | bench |
 | R93 | `jeetbot.cc` cannot be reached: after 3 failed attempts in a row the plugin uses `jeetbot.app`, and goes back by the same rule. The linking page opens on the same name. An answer, even a refusal, does not count as unreachable. | unit, bench |
-| R94 | The server's certificate does not pass the check, for example behind an antivirus or a proxy that Windows does not trust: nothing is sent, and the plugin never goes on without the check. | bench |
+| R94 | The server's certificate does not pass the check, for example behind an antivirus or a proxy that Windows does not trust: nothing is sent, and the plugin never goes on without the check. The dock says so, before the stream as well: the sign-in is renewed when OBS starts. | bench |
 | R95 | Recognition is unavailable, or the server does not answer within 15 seconds: the plugin tries again, waiting longer each time, and the status says so. | unit, bench |
 | R96 | The account's plan has no subtitles: the dock says so with a link to the plans, and the plugin does not try again before the next stream, a check, or 10 minutes. | unit |
 | R97 | Subtitles are switched off for everyone: as R96, with its own text. | unit |
